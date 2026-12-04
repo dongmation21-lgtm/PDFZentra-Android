@@ -1,0 +1,6 @@
+{
+  "name": "PDFZentra",
+  "description": "Fast and powerful Android PDF utility for PDF watermarking, digital PDF signing, PDF to Word and Word to PDF conversion, PDF editing, PDF unlocking, PDF protection, PDF compression, document scanning, image compression, PDF hyperlink creation, PDF merging, and high-quality image-to-PDF conversion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
