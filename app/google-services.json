@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "57918619366",
+    "project_id": "pdfzentra",
+    "storage_bucket": "pdfzentra.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:57918619366:android:707a7c0e8ffc203d7b4527",
+        "android_client_info": {
+          "package_name": "com.aistudio.pdftool.uxrflq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcvaTncjleYdl1mUcnz_yBcQW6zubvaQk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
