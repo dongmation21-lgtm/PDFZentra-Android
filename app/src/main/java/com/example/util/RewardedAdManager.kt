@@ -25,10 +25,8 @@ data class RewardStatus(
 ) {
     val isExpired: Boolean
         get() = System.currentTimeMillis() > expiresAt || credits <= 0
-
     val remainingUses: Int
         get() = if (isExpired) 0 else credits
-
     val remainingTimeFormatted: String
         get() {
             if (isExpired) return "Expired"
@@ -105,11 +103,9 @@ object RewardedAdManager {
             val currentStatus = _rewardStatus.value
             val currentWatchCount = currentStatus.adWatchCount
             val newWatchCount = currentWatchCount + 1
-
             val addedCredits = if (newWatchCount == 1) 5 else 10
             val existingValidCredits = if (currentStatus.isExpired) 0 else currentStatus.credits
             val totalCredits = existingValidCredits + addedCredits
-
             val expiryTime = System.currentTimeMillis() + (2.5 * 3600 * 1000).toLong()
 
             val updatedStatus = RewardStatus(
@@ -121,11 +117,25 @@ object RewardedAdManager {
             )
             _rewardStatus.value = updatedStatus
             saveRewardToFirestore(updatedStatus)
-
             onRewardEarned(totalCredits, newWatchCount)
+
             rewardedAd = null
             loadAd(activity)
         }
+    }
+
+    fun consumeCredit() {
+        val current = _rewardStatus.value
+        if (current.isExpired || current.credits <= 0) return
+        val newCredits = (current.credits - 1).coerceAtLeast(0)
+        val updated = current.copy(credits = newCredits)
+        _rewardStatus.value = updated
+        saveRewardToFirestore(updated)
+    }
+
+    fun hasValidCredits(): Boolean {
+        val current = _rewardStatus.value
+        return !current.isExpired && current.credits > 0
     }
 
     fun syncRewardFromFirestore() {
@@ -141,6 +151,9 @@ object RewardedAdManager {
                     val status = RewardStatus(credits = credits, adWatchCount = watchCount, expiresAt = expiresAt)
                     if (!status.isExpired) {
                         _rewardStatus.value = status
+                    } else {
+                        // Mark expired in state
+                        _rewardStatus.value = RewardStatus(credits = 0, adWatchCount = watchCount, expiresAt = expiresAt)
                     }
                 }
             }

@@ -66,6 +66,16 @@ import com.example.model.SavedThumbnailInfo
 import com.example.model.WatermarkType
 import com.example.model.WordConversionMode
 import com.example.model.WordConverterItem
+import com.example.model.PdfToExcelItem
+import com.example.model.OcrPdfItem
+import com.example.model.AddPageNumbersItem
+import com.example.util.PdfExcelConverterEngine
+import com.example.util.OcrPdfEngine
+import com.example.util.AddPageNumbersEngine
+import com.example.util.PageNumberSettings
+import com.example.util.RewardedAdManager
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import android.util.Log
 import com.example.model.ExcelConversionSettings
 import com.example.model.ExcelMarginOption
 import com.example.model.ExcelPageNumberPosition
@@ -355,6 +365,10 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
     private val _wordConverterCustomFilename = MutableStateFlow("")
     val wordConverterCustomFilename: StateFlow<String> = _wordConverterCustomFilename.asStateFlow()
+
+    // PDF to Excel State
+    private val _pdfToExcelItem = MutableStateFlow<PdfToExcelItem?>(null)
+    val pdfToExcelItem: StateFlow<PdfToExcelItem?> = _pdfToExcelItem.asStateFlow()
 
     // Document Scanner State
     private val _scannedPages = MutableStateFlow<List<ScannedPageItem>>(emptyList())
@@ -960,7 +974,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     fun addImagesToPdfList(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(
+                    isRunning = true,
+                    title = "Importing selected files...",
+                    current = 0,
+                    total = uris.size,
+                    detail = "Preparing to import ${uris.size} file(s)..."
+                )
+            }
             val batch = mutableListOf<ImageItem>()
+            var processed = 0
             for (uri in uris) {
                 try {
                     val meta = FileUtils.getFileMeta(context, uri)
@@ -980,7 +1004,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                             durationMs = animMeta.durationMs
                         )
                     )
-                    // Emit in chunks of 50 for instantaneous UI response even on 500+ images
+                    processed++
+                    val currentProcessed = processed
+                    withContext(Dispatchers.Main) {
+                        _progress.value = OperationProgress(
+                            isRunning = true,
+                            title = "Importing selected files...",
+                            current = currentProcessed,
+                            total = uris.size,
+                            detail = "Importing ${meta.name}..."
+                        )
+                    }
                     if (batch.size >= 50) {
                         val toAdd = batch.toList()
                         batch.clear()
@@ -990,6 +1024,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
+                    processed++
                 }
             }
             if (batch.isNotEmpty()) {
@@ -997,6 +1032,9 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.Main) {
                     _imageToPdfList.update { it + remaining }
                 }
+            }
+            withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(isRunning = false)
             }
         }
     }
@@ -1184,7 +1222,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     fun addImagesToCompressionList(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(
+                    isRunning = true,
+                    title = "Importing selected files...",
+                    current = 0,
+                    total = uris.size,
+                    detail = "Preparing to import ${uris.size} image(s)..."
+                )
+            }
             val batch = mutableListOf<ImageItem>()
+            var processed = 0
             for (uri in uris) {
                 try {
                     val meta = FileUtils.getFileMeta(context, uri)
@@ -1198,6 +1246,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                             height = 0
                         )
                     )
+                    processed++
+                    val currentProcessed = processed
+                    withContext(Dispatchers.Main) {
+                        _progress.value = OperationProgress(
+                            isRunning = true,
+                            title = "Importing selected files...",
+                            current = currentProcessed,
+                            total = uris.size,
+                            detail = "Importing ${meta.name}..."
+                        )
+                    }
                     if (batch.size >= 50) {
                         val toAdd = batch.toList()
                         batch.clear()
@@ -1207,6 +1266,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
+                    processed++
                 }
             }
             if (batch.isNotEmpty()) {
@@ -1214,6 +1274,9 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.Main) {
                     _compressionImages.update { it + remaining }
                 }
+            }
+            withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(isRunning = false)
             }
         }
     }
@@ -1323,8 +1386,18 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     fun addPdfsToMergeList(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(
+                    isRunning = true,
+                    title = "Importing selected files...",
+                    current = 0,
+                    total = uris.size,
+                    detail = "Preparing to import ${uris.size} PDF(s)..."
+                )
+            }
             val newItems = mutableListOf<PdfItem>()
             val failedFiles = mutableListOf<String>()
+            var processed = 0
             for (uri in uris) {
                 var metaName = "Document.pdf"
                 try {
@@ -1339,12 +1412,25 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                             pageCount = pages
                         )
                     )
+                    processed++
+                    val currentProcessed = processed
+                    withContext(Dispatchers.Main) {
+                        _progress.value = OperationProgress(
+                            isRunning = true,
+                            title = "Importing selected files...",
+                            current = currentProcessed,
+                            total = uris.size,
+                            detail = "Importing $metaName..."
+                        )
+                    }
                 } catch (e: Exception) {
                     failedFiles.add(metaName)
+                    processed++
                 }
             }
 
             withContext(Dispatchers.Main) {
+                _progress.value = OperationProgress(isRunning = false)
                 if (newItems.isNotEmpty()) {
                     _mergePdfList.update { it + newItems }
                 }
@@ -6578,6 +6664,305 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    fun clearPdfToExcelSelection() {
+        _pdfToExcelItem.value = null
+    }
+
+    fun selectDocumentForPdfToExcel(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                PDFBoxResourceLoader.init(getApplication())
+                val ctx = getApplication<android.app.Application>()
+                val inputStream = ctx.contentResolver.openInputStream(uri) ?: return@launch
+                val document = com.tom_roush.pdfbox.pdmodel.PDDocument.load(inputStream)
+                val pageCount = document.numberOfPages
+                val meta = FileUtils.getFileMeta(ctx, uri)
+                val fileName = meta.name
+                val fileSize = meta.sizeBytes
+                document.close()
+                inputStream.close()
+
+                val allPages = (0 until pageCount).toList()
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = PdfToExcelItem(
+                        uri = uri,
+                        fileName = fileName,
+                        fileSize = fileSize,
+                        pageCount = pageCount,
+                        selectedPages = allPages,
+                        customFilename = "${fileName.substringBeforeLast('.')}_converted.xlsx"
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Failed to load PDF for Excel conversion", e)
+            }
+        }
+    }
+
+    fun setPdfToExcelPages(pages: List<Int>) {
+        _pdfToExcelItem.value = _pdfToExcelItem.value?.copy(selectedPages = pages)
+    }
+
+    fun setPdfToExcelOrganization(org: com.example.util.WorksheetOrganization) {
+        _pdfToExcelItem.value = _pdfToExcelItem.value?.copy(worksheetOrganization = org)
+    }
+
+    fun setPdfToExcelCustomFilename(name: String) {
+        _pdfToExcelItem.value = _pdfToExcelItem.value?.copy(customFilename = name)
+    }
+
+    fun convertPdfToExcel() {
+        val item = _pdfToExcelItem.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing conversion...")
+                }
+
+                val ctx = getApplication<android.app.Application>()
+                val outputName = item.customFilename.ifBlank { "${item.fileName.substringBeforeLast('.')}_converted.xlsx" }
+                val outFile = File(ctx.cacheDir, outputName)
+
+                val resultFile = PdfExcelConverterEngine.convertPdfToExcel(
+                    context = ctx,
+                    pdfUri = item.uri,
+                    outputFile = outFile,
+                    selectedPages = item.selectedPages,
+                    organization = item.worksheetOrganization
+                ) { progress, message ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        _pdfToExcelItem.value = _pdfToExcelItem.value?.copy(
+                            progress = progress,
+                            progressMessage = message
+                        )
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = _pdfToExcelItem.value?.copy(
+                        isConverting = false,
+                        progress = 1.0f,
+                        progressMessage = "Conversion complete!",
+                        outputExcelFile = resultFile
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "PDF to Excel conversion failed", e)
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Error: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    // OCR PDF State
+    private val _ocrPdfItem = MutableStateFlow<OcrPdfItem?>(null)
+    val ocrPdfItem: StateFlow<OcrPdfItem?> = _ocrPdfItem.asStateFlow()
+
+    fun clearOcrPdfSelection() {
+        _ocrPdfItem.value = null
+    }
+
+    fun selectDocumentForOcrPdf(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                PDFBoxResourceLoader.init(getApplication())
+                val ctx = getApplication<android.app.Application>()
+                val inputStream = ctx.contentResolver.openInputStream(uri) ?: return@launch
+                val document = com.tom_roush.pdfbox.pdmodel.PDDocument.load(inputStream)
+                val pageCount = document.numberOfPages
+                val meta = FileUtils.getFileMeta(ctx, uri)
+                val fileName = meta.name
+                val fileSize = meta.sizeBytes
+                document.close()
+                inputStream.close()
+
+                val allPages = (0 until pageCount).toList()
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = OcrPdfItem(
+                        uri = uri,
+                        fileName = fileName,
+                        fileSize = fileSize,
+                        pageCount = pageCount,
+                        selectedPages = allPages,
+                        customFilename = "${fileName.substringBeforeLast('.')}_searchable.pdf"
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Failed to load PDF for OCR", e)
+            }
+        }
+    }
+
+    fun setOcrPdfForceOcr(force: Boolean) {
+        _ocrPdfItem.value = _ocrPdfItem.value?.copy(forceOcr = force)
+    }
+
+    fun setOcrPdfLanguage(lang: String) {
+        _ocrPdfItem.value = _ocrPdfItem.value?.copy(selectedLanguage = lang)
+    }
+
+    fun setOcrPdfCustomFilename(name: String) {
+        _ocrPdfItem.value = _ocrPdfItem.value?.copy(customFilename = name)
+    }
+
+    fun convertPdfToSearchablePdf() {
+        if (!RewardedAdManager.hasValidCredits()) {
+            _errorMessage.value = "Your rewarded uses have been exhausted. Watch another advertisement to unlock 5 more tool uses."
+            return
+        }
+
+        val item = _ocrPdfItem.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing OCR engine...")
+                }
+
+                val ctx = getApplication<android.app.Application>()
+                val outputName = item.customFilename.ifBlank { "${item.fileName.substringBeforeLast('.')}_searchable.pdf" }
+                val outFile = File(ctx.cacheDir, outputName)
+
+                val (resultFile, summary) = OcrPdfEngine.convertToSearchablePdf(
+                    context = ctx,
+                    pdfUri = item.uri,
+                    outputFile = outFile,
+                    forceOcr = item.forceOcr,
+                    selectedLanguage = item.selectedLanguage
+                ) { progress, message ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        _ocrPdfItem.value = _ocrPdfItem.value?.copy(
+                            progress = progress,
+                            progressMessage = message
+                        )
+                    }
+                }
+
+                RewardedAdManager.consumeCredit()
+
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = _ocrPdfItem.value?.copy(
+                        isConverting = false,
+                        progress = 1.0f,
+                        progressMessage = "Searchable PDF created!",
+                        outputPdfFile = resultFile,
+                        recognizedTextSummary = summary
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "OCR conversion failed", e)
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Error: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    // Add Page Numbers State
+    private val _addPageNumbersItem = MutableStateFlow<AddPageNumbersItem?>(null)
+    val addPageNumbersItem: StateFlow<AddPageNumbersItem?> = _addPageNumbersItem.asStateFlow()
+
+    fun clearAddPageNumbersSelection() {
+        _addPageNumbersItem.value = null
+    }
+
+    fun selectDocumentForAddPageNumbers(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                PDFBoxResourceLoader.init(getApplication())
+                val ctx = getApplication<android.app.Application>()
+                val inputStream = ctx.contentResolver.openInputStream(uri) ?: return@launch
+                val document = com.tom_roush.pdfbox.pdmodel.PDDocument.load(inputStream)
+                val pageCount = document.numberOfPages
+                val meta = FileUtils.getFileMeta(ctx, uri)
+                val fileName = meta.name
+                val fileSize = meta.sizeBytes
+                document.close()
+                inputStream.close()
+
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = AddPageNumbersItem(
+                        uri = uri,
+                        fileName = fileName,
+                        fileSize = fileSize,
+                        pageCount = pageCount,
+                        settings = PageNumberSettings(
+                            customFilename = "${fileName.substringBeforeLast('.')}_numbered.pdf"
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Failed to load PDF for page numbers", e)
+            }
+        }
+    }
+
+    fun updatePageNumberSettings(settings: PageNumberSettings) {
+        _addPageNumbersItem.value = _addPageNumbersItem.value?.copy(settings = settings)
+    }
+
+    fun convertPdfWithPageNumbers() {
+        if (!RewardedAdManager.hasValidCredits()) {
+            _errorMessage.value = "Your rewarded uses have been exhausted. Watch another advertisement to unlock 5 more tool uses."
+            return
+        }
+
+        val item = _addPageNumbersItem.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing page numbering...")
+                }
+
+                val ctx = getApplication<android.app.Application>()
+                val outputName = item.settings.customFilename.ifBlank { "${item.fileName.substringBeforeLast('.')}_numbered.pdf" }
+                val outFile = File(ctx.cacheDir, outputName)
+
+                val resultFile = AddPageNumbersEngine.addPageNumbers(
+                    context = ctx,
+                    pdfUri = item.uri,
+                    outputFile = outFile,
+                    settings = item.settings
+                ) { progress, message ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        _addPageNumbersItem.value = _addPageNumbersItem.value?.copy(
+                            progress = progress,
+                            progressMessage = message
+                        )
+                    }
+                }
+
+                RewardedAdManager.consumeCredit()
+
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = _addPageNumbersItem.value?.copy(
+                        isConverting = false,
+                        progress = 1.0f,
+                        progressMessage = "Page numbers added successfully!",
+                        outputPdfFile = resultFile
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Page numbering failed", e)
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Error: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
+            }
         }
     }
 }

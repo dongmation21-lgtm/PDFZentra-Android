@@ -68,6 +68,41 @@ object AvifDecoder {
     fun parseIsobmffMeta(file: File): AvifContainerInfo =
         AvifIsobmffParser.parseIsobmffMeta(file)
 
+    fun inspectDimensions(context: Context, uri: Uri, fileName: String): Pair<Int, Int> {
+        var tempFile: File? = null
+        try {
+            tempFile = File.createTempFile("avif_dim_", ".avif", context.cacheDir)
+            copyUriToTempFile(context, uri, tempFile, fileName)
+            val meta = try { parseIsobmffMeta(tempFile) } catch (_: Throwable) { AvifContainerInfo(false) }
+            if (meta.width > 0 && meta.height > 0) {
+                return meta.width to meta.height
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                var w = 0
+                var h = 0
+                val source = ImageDecoder.createSource(tempFile)
+                try {
+                    ImageDecoder.decodeBitmap(source) { _, info, _ ->
+                        w = info.size.width
+                        h = info.size.height
+                        throw HeaderProbeAbort()
+                    }
+                } catch (_: HeaderProbeAbort) {
+                } catch (_: Throwable) {
+                }
+                if (w > 0 && h > 0) return w to h
+            }
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, opts)
+            if (opts.outWidth > 0 && opts.outHeight > 0) {
+                return opts.outWidth to opts.outHeight
+            }
+            throw AvifDecodeException("Unable to read dimensions of AVIF '$fileName'.")
+        } finally {
+            tempFile?.delete()
+        }
+    }
+
     /**
      * Decodes a single AVIF image into one software `ARGB_8888` [Bitmap].
      * Preserved for direct callers; handles `grid` derived AVIFs, multi-extent `iloc`,
@@ -151,6 +186,7 @@ object AvifDecoder {
         uri: Uri,
         fileName: String = "image.avif",
         maxStripHeight: Int = DEFAULT_MAX_STRIP_HEIGHT_PX,
+        rangeRect: android.graphics.Rect? = null,
         onStart: (widthPx: Int, heightPx: Int, exifDpi: Float?, decoderName: String) -> Unit,
         onStrip: (AvifDecodedStrip) -> Unit
     ): AvifStreamSummary {
@@ -173,6 +209,18 @@ object AvifDecoder {
                 AvifContainerInfo(isValidAvifContainer = true)
             }
             val exifDpi = AvifIsobmffParser.extractExifDpi(tempFile, parsedMeta)
+
+            if (rangeRect != null && rangeRect.width() > 0 && rangeRect.height() > 0) {
+                val regionStreamed = decodeRegionStreamed(
+                    file = tempFile,
+                    exifDpi = exifDpi,
+                    maxStripHeight = safeStripH,
+                    rangeRect = rangeRect,
+                    onStart = onStart,
+                    onStrip = onStrip
+                )
+                if (regionStreamed != null) return regionStreamed
+            }
 
             var lastError: Throwable? = null
 
@@ -1109,5 +1157,58 @@ object AvifDecoder {
             }
             targetBitmap.setPixels(pixels, 0, w, 0, y, w, 1)
         }
+    }
+
+    private fun decodeRegionStreamed(
+        file: File,
+        exifDpi: Float?,
+        maxStripHeight: Int,
+        rangeRect: android.graphics.Rect,
+        onStart: (widthPx: Int, heightPx: Int, exifDpi: Float?, decoderName: String) -> Unit,
+        onStrip: (AvifDecodedStrip) -> Unit
+    ): AvifStreamSummary? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        val startY = rangeRect.top
+        val endY = rangeRect.bottom
+        val sliceW = rangeRect.width().takeIf { it > 0 } ?: return null
+        val sliceH = endY - startY
+        if (sliceH <= 0 || sliceW <= 0) return null
+
+        val source = ImageDecoder.createSource(file)
+        var started = false
+        var stripCount = 0
+        var anyAlpha = false
+
+        try {
+            var y = startY
+            while (y < endY) {
+                val chunkH = min(maxStripHeight, endY - y)
+                val stripRaw = decodeCropStripWithImageDecoder(source, y, y + chunkH, sliceW) ?: break
+                val stripArgb = ensureSoftwareArgb8888(stripRaw)
+                if (!started) {
+                    onStart(sliceW, sliceH, exifDpi, "ImageDecoder-Region")
+                    started = true
+                }
+                val alpha = detectActualTransparency(stripArgb)
+                if (alpha) anyAlpha = true
+                onStrip(
+                    AvifDecodedStrip(
+                        bitmap = stripArgb,
+                        bitmapRowOffset = 0,
+                        topPx = y - startY,
+                        stripWidthPx = stripArgb.width,
+                        stripHeightPx = stripArgb.height,
+                        hasTransparency = alpha
+                    )
+                )
+                stripCount++
+                y += chunkH
+            }
+            if (started && stripCount > 0) {
+                return AvifStreamSummary(sliceW, sliceH, exifDpi, "ImageDecoder-Region", stripCount, anyAlpha)
+            }
+        } catch (_: Throwable) {
+        }
+        return null
     }
 }

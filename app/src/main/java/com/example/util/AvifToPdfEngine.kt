@@ -2,6 +2,7 @@ package com.example.util
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import com.example.model.AvifDecodeErrorPrompt
 import com.example.model.AvifErrorAction
 import com.example.model.AvifImagePlacement
@@ -264,233 +265,274 @@ object AvifToPdfEngine {
 
                 val item = images[i]
                 val currentNum = i + 1
-                onProgress(i, total, "Image $currentNum of $total • Decoding ${item.name}...")
+                onProgress(i, total, "Image $currentNum of $total • Inspecting ${item.name}...")
 
-                val emittedTiles = ArrayList<EmittedTile>(8)
-                var layout: AvifPageLayout? = null
-                var totalWidthPx = 0
-                var totalHeightPx = 0
-                var pageHasTransparency = false
-                var decodeFailureReason: String? = null
-                var conversionSucceeded = false
-
-                fun emitStripBitmap(
-                    bitmap: Bitmap,
-                    rowOffset: Int,
-                    topPx: Int,
-                    stripWidthPx: Int,
-                    stripHeightPx: Int,
-                    hasAlpha: Boolean
-                ) {
-                    val stripIdx = emittedTiles.size
-                    val imageObjId = allocateObjectId()
-                    val lengthObjId = allocateObjectId()
-                    val smaskObjId = if (hasAlpha) allocateObjectId() else -1
-                    val smaskLenObjId = if (hasAlpha) allocateObjectId() else -1
-                    if (hasAlpha) pageHasTransparency = true
-
-                    // 1. RGB Image XObject (lossless FlateDecode — zero JPEG compression)
-                    offsets[imageObjId] = cos.bytesWrittenTotal
-                    val smaskAttr = if (smaskObjId > 0) " /SMask $smaskObjId 0 R" else ""
-                    cos.writeAscii(
-                        "$imageObjId 0 obj\n" +
-                            "<< /Type /XObject /Subtype /Image /Width $stripWidthPx /Height $stripHeightPx " +
-                            "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode$smaskAttr /Length $lengthObjId 0 R >>\n" +
-                            "stream\n"
-                    )
-                    val rgbBytesStart = cos.bytesWrittenTotal
-                    streamFlateRgbPixelsRange(bitmap, rowOffset, stripWidthPx, stripHeightPx, cos)
-                    val rgbBytesLen = cos.bytesWrittenTotal - rgbBytesStart
-                    cos.writeAscii("\nendstream\nendobj\n")
-
-                    offsets[lengthObjId] = cos.bytesWrittenTotal
-                    cos.writeAscii("$lengthObjId 0 obj\n$rgbBytesLen\nendobj\n")
-
-                    // 2. Optional Alpha Soft Mask (/SMask) XObject preserving true transparency
-                    if (smaskObjId > 0 && smaskLenObjId > 0) {
-                        offsets[smaskObjId] = cos.bytesWrittenTotal
-                        cos.writeAscii(
-                            "$smaskObjId 0 obj\n" +
-                                "<< /Type /XObject /Subtype /Image /Width $stripWidthPx /Height $stripHeightPx " +
-                                "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length $smaskLenObjId 0 R >>\n" +
-                                "stream\n"
-                        )
-                        val alphaBytesStart = cos.bytesWrittenTotal
-                        streamFlateAlphaMaskRange(bitmap, rowOffset, stripWidthPx, stripHeightPx, cos)
-                        val alphaBytesLen = cos.bytesWrittenTotal - alphaBytesStart
-                        cos.writeAscii("\nendstream\nendobj\n")
-
-                        offsets[smaskLenObjId] = cos.bytesWrittenTotal
-                        cos.writeAscii("$smaskLenObjId 0 obj\n$alphaBytesLen\nendobj\n")
-                    }
-
-                    emittedTiles.add(
-                        EmittedTile(
-                            xObjName = "Im${i}_$stripIdx",
-                            imageObjId = imageObjId,
-                            topPx = topPx,
-                            rowCountPx = stripHeightPx
-                        )
-                    )
+                val (imgW, imgH) = try {
+                    AvifDecoder.inspectDimensions(context, item.uri, item.name)
+                } catch (_: Throwable) {
+                    0 to 0
                 }
 
-                try {
-                    if (decoderOverride != null) {
-                        val decoded = decoderOverride(context, item)
-                        try {
-                            val bitmap = decoded.bitmap
-                            totalWidthPx = decoded.widthPx
-                            totalHeightPx = decoded.heightPx
-                            val effectiveDpi = decoded.exifDpi ?: settings.sourceDpi.dpi
-                            layout = calculatePageLayout(
-                                widthPx = totalWidthPx,
-                                heightPx = totalHeightPx,
-                                settings = settings,
-                                effectiveDpi = effectiveDpi
+                val parts = mutableListOf<Rect>()
+                val SAFE_MAX_HEIGHT = 4096
+                if (imgH > SAFE_MAX_HEIGHT) {
+                    val midY = imgH / 2
+                    parts.add(Rect(0, 0, if (imgW > 0) imgW else 2000, midY))
+                    parts.add(Rect(0, midY, if (imgW > 0) imgW else 2000, imgH))
+                } else if (imgW > 0 && imgH > 0) {
+                    parts.add(Rect(0, 0, imgW, imgH))
+                } else {
+                    parts.add(Rect(0, 0, 0, 0))
+                }
+
+                var itemSuccessfullyConverted = false
+                var lastItemError: String? = null
+
+                for (partIdx in parts.indices) {
+                    val rangeRect = parts[partIdx].takeIf { it.width() > 0 && it.height() > 0 }
+                    val partStr = if (parts.size > 1) " (Part ${partIdx + 1} of ${parts.size})" else ""
+                    onProgress(i, total, "Image $currentNum of $total$partStr • Converting ${item.name}...")
+
+                    val emittedTiles = ArrayList<EmittedTile>(8)
+                    var layout: AvifPageLayout? = null
+                    var totalWidthPx = 0
+                    var totalHeightPx = 0
+                    var pageHasTransparency = false
+                    var decodeFailureReason: String? = null
+                    var conversionSucceeded = false
+
+                    fun emitStripBitmap(
+                        bitmap: Bitmap,
+                        rowOffset: Int,
+                        topPx: Int,
+                        stripWidthPx: Int,
+                        stripHeightPx: Int,
+                        hasAlpha: Boolean
+                    ) {
+                        val stripIdx = emittedTiles.size
+                        val imageObjId = allocateObjectId()
+                        val lengthObjId = allocateObjectId()
+                        val smaskObjId = if (hasAlpha) allocateObjectId() else -1
+                        val smaskLenObjId = if (hasAlpha) allocateObjectId() else -1
+                        if (hasAlpha) pageHasTransparency = true
+
+                        // 1. RGB Image XObject (lossless FlateDecode — zero JPEG compression)
+                        offsets[imageObjId] = cos.bytesWrittenTotal
+                        val smaskAttr = if (smaskObjId > 0) " /SMask $smaskObjId 0 R" else ""
+                        cos.writeAscii(
+                            "$imageObjId 0 obj\n" +
+                                "<< /Type /XObject /Subtype /Image /Width $stripWidthPx /Height $stripHeightPx " +
+                                "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode$smaskAttr /Length $lengthObjId 0 R >>\n" +
+                                "stream\n"
+                        )
+                        val rgbBytesStart = cos.bytesWrittenTotal
+                        streamFlateRgbPixelsRange(bitmap, rowOffset, stripWidthPx, stripHeightPx, cos)
+                        val rgbBytesLen = cos.bytesWrittenTotal - rgbBytesStart
+                        cos.writeAscii("\nendstream\nendobj\n")
+
+                        offsets[lengthObjId] = cos.bytesWrittenTotal
+                        cos.writeAscii("$lengthObjId 0 obj\n$rgbBytesLen\nendobj\n")
+
+                        // 2. Optional Alpha Soft Mask (/SMask) XObject preserving true transparency
+                        if (smaskObjId > 0 && smaskLenObjId > 0) {
+                            offsets[smaskObjId] = cos.bytesWrittenTotal
+                            cos.writeAscii(
+                                "$smaskObjId 0 obj\n" +
+                                    "<< /Type /XObject /Subtype /Image /Width $stripWidthPx /Height $stripHeightPx " +
+                                    "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length $smaskLenObjId 0 R >>\n" +
+                                    "stream\n"
                             )
-                            val maxStripH = AvifDecoder.DEFAULT_MAX_STRIP_HEIGHT_PX
-                            var y = 0
-                            while (y < bitmap.height) {
-                                val sliceH = min(maxStripH, bitmap.height - y)
-                                val sliceAlpha = if (decoded.hasTransparency) {
-                                    AvifDecoder.detectActualTransparencyRange(bitmap, y, sliceH)
-                                } else false
-                                emitStripBitmap(
-                                    bitmap = bitmap,
-                                    rowOffset = y,
-                                    topPx = y,
-                                    stripWidthPx = bitmap.width,
-                                    stripHeightPx = sliceH,
-                                    hasAlpha = sliceAlpha
-                                )
-                                y += sliceH
-                            }
-                            conversionSucceeded = emittedTiles.isNotEmpty()
-                        } finally {
-                            if (!decoded.bitmap.isRecycled) {
-                                decoded.bitmap.recycle()
-                            }
+                            val alphaBytesStart = cos.bytesWrittenTotal
+                            streamFlateAlphaMaskRange(bitmap, rowOffset, stripWidthPx, stripHeightPx, cos)
+                            val alphaBytesLen = cos.bytesWrittenTotal - alphaBytesStart
+                            cos.writeAscii("\nendstream\nendobj\n")
+
+                            offsets[smaskLenObjId] = cos.bytesWrittenTotal
+                            cos.writeAscii("$smaskLenObjId 0 obj\n$alphaBytesLen\nendobj\n")
                         }
-                    } else {
-                        val streamSummary = AvifDecoder.decodeAvifStreamed(
-                            context = context,
-                            uri = item.uri,
-                            fileName = item.name,
-                            maxStripHeight = AvifDecoder.DEFAULT_MAX_STRIP_HEIGHT_PX,
-                            onStart = { w, h, exifDpi, _ ->
-                                totalWidthPx = w
-                                totalHeightPx = h
-                                val effectiveDpi = exifDpi ?: settings.sourceDpi.dpi
+
+                        emittedTiles.add(
+                            EmittedTile(
+                                xObjName = "Im${i}_${partIdx}_$stripIdx",
+                                imageObjId = imageObjId,
+                                topPx = topPx,
+                                rowCountPx = stripHeightPx
+                            )
+                        )
+                    }
+
+                    try {
+                        if (decoderOverride != null) {
+                            val decoded = decoderOverride(context, item)
+                            try {
+                                val bitmap = decoded.bitmap
+                                totalWidthPx = decoded.widthPx
+                                totalHeightPx = decoded.heightPx
+                                val effectiveDpi = decoded.exifDpi ?: settings.sourceDpi.dpi
                                 layout = calculatePageLayout(
-                                    widthPx = w,
-                                    heightPx = h,
+                                    widthPx = totalWidthPx,
+                                    heightPx = totalHeightPx,
                                     settings = settings,
                                     effectiveDpi = effectiveDpi
                                 )
-                            },
-                            onStrip = { strip ->
-                                emitStripBitmap(
-                                    bitmap = strip.bitmap,
-                                    rowOffset = strip.bitmapRowOffset,
-                                    topPx = strip.topPx,
-                                    stripWidthPx = strip.stripWidthPx,
-                                    stripHeightPx = strip.stripHeightPx,
-                                    hasAlpha = strip.hasTransparency
-                                )
+                                val maxStripH = AvifDecoder.DEFAULT_MAX_STRIP_HEIGHT_PX
+                                var y = 0
+                                while (y < bitmap.height) {
+                                    val sliceH = min(maxStripH, bitmap.height - y)
+                                    val sliceAlpha = if (decoded.hasTransparency) {
+                                        AvifDecoder.detectActualTransparencyRange(bitmap, y, sliceH)
+                                    } else false
+                                    emitStripBitmap(
+                                        bitmap = bitmap,
+                                        rowOffset = y,
+                                        topPx = y,
+                                        stripWidthPx = bitmap.width,
+                                        stripHeightPx = sliceH,
+                                        hasAlpha = sliceAlpha
+                                    )
+                                    y += sliceH
+                                }
+                                conversionSucceeded = emittedTiles.isNotEmpty()
+                            } finally {
+                                if (!decoded.bitmap.isRecycled) {
+                                    decoded.bitmap.recycle()
+                                }
                             }
-                        )
-                        if (streamSummary.hasAnyTransparency) {
-                            pageHasTransparency = true
+                        } else {
+                            val streamSummary = AvifDecoder.decodeAvifStreamed(
+                                context = context,
+                                uri = item.uri,
+                                fileName = item.name,
+                                maxStripHeight = AvifDecoder.DEFAULT_MAX_STRIP_HEIGHT_PX,
+                                rangeRect = rangeRect,
+                                onStart = { w, h, exifDpi, _ ->
+                                    totalWidthPx = w
+                                    totalHeightPx = h
+                                    val effectiveDpi = exifDpi ?: settings.sourceDpi.dpi
+                                    layout = calculatePageLayout(
+                                        widthPx = w,
+                                        heightPx = h,
+                                        settings = settings,
+                                        effectiveDpi = effectiveDpi
+                                    )
+                                },
+                                onStrip = { strip ->
+                                    emitStripBitmap(
+                                        bitmap = strip.bitmap,
+                                        rowOffset = strip.bitmapRowOffset,
+                                        topPx = strip.topPx,
+                                        stripWidthPx = strip.stripWidthPx,
+                                        stripHeightPx = strip.stripHeightPx,
+                                        hasAlpha = strip.hasTransparency
+                                    )
+                                }
+                            )
+                            if (streamSummary.hasAnyTransparency) {
+                                pageHasTransparency = true
+                            }
+                            conversionSucceeded = emittedTiles.isNotEmpty() && layout != null
                         }
-                        conversionSucceeded = emittedTiles.isNotEmpty() && layout != null
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (oom: OutOfMemoryError) {
+                        System.gc()
+                        decodeFailureReason = "Not enough memory (RAM) to decode ${item.name} (${FileUtils.formatFileSize(item.sizeBytes)})."
+                    } catch (t: Throwable) {
+                        decodeFailureReason = t.localizedMessage ?: "Unsupported or corrupted AVIF image."
                     }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (oom: OutOfMemoryError) {
-                    System.gc()
-                    decodeFailureReason = "Not enough memory (RAM) to decode ${item.name} (${FileUtils.formatFileSize(item.sizeBytes)})."
-                } catch (t: Throwable) {
-                    decodeFailureReason = t.localizedMessage ?: "Unsupported or corrupted AVIF image."
+
+                    if (!conversionSucceeded || layout == null || emittedTiles.isEmpty()) {
+                        if (parts.size == 1 && imgH > 0) {
+                            val midY = imgH / 2
+                            parts.clear()
+                            parts.add(Rect(0, 0, imgW, midY))
+                            parts.add(Rect(0, midY, imgW, imgH))
+                            continue
+                        }
+                        lastItemError = decodeFailureReason ?: "Unable to decode AVIF image."
+                        break
+                    }
+
+                    val resolvedLayout = layout!!
+                    if (pageHasTransparency) {
+                        transparentPagesCount++
+                    }
+
+                    // 3. Content stream (single continuous page placing all seamless vertical tile strips)
+                    val contentBuilder = StringBuilder(128 + emittedTiles.size * 96)
+                    contentBuilder.append("q\n")
+                    resolvedLayout.clipRect?.let { cr ->
+                        contentBuilder.append(
+                            String.format(Locale.US, "%.4f %.4f %.4f %.4f re W n\n", cr[0], cr[1], cr[2], cr[3])
+                        )
+                    }
+                    val safeTotalH = max(1, totalHeightPx).toDouble()
+                    for (tile in emittedTiles) {
+                        val topFrac = (totalHeightPx - tile.topPx).toDouble() / safeTotalH
+                        val bottomFrac = (totalHeightPx - (tile.topPx + tile.rowCountPx)).toDouble() / safeTotalH
+                        val topEdgePt = resolvedLayout.drawYPt + resolvedLayout.drawHPt * topFrac
+                        val bottomEdgePt = resolvedLayout.drawYPt + resolvedLayout.drawHPt * bottomFrac
+                        val tileHPt = max(0.0001, topEdgePt - bottomEdgePt)
+                        contentBuilder.append("q\n")
+                        contentBuilder.append(
+                            String.format(
+                                Locale.US,
+                                "%.4f 0 0 %.4f %.4f %.4f cm\n/%s Do\n",
+                                resolvedLayout.drawWPt,
+                                tileHPt,
+                                resolvedLayout.drawXPt,
+                                bottomEdgePt,
+                                tile.xObjName
+                            )
+                        )
+                        contentBuilder.append("Q\n")
+                    }
+                    contentBuilder.append("Q\n")
+
+                    val contentObjId = allocateObjectId()
+                    val pageObjId = allocateObjectId()
+                    val contentBytes = contentBuilder.toString().toByteArray(Charsets.US_ASCII)
+                    offsets[contentObjId] = cos.bytesWrittenTotal
+                    cos.writeAscii("$contentObjId 0 obj\n<< /Length ${contentBytes.size} >>\nstream\n")
+                    cos.write(contentBytes, 0, contentBytes.size)
+                    cos.writeAscii("\nendstream\nendobj\n")
+
+                    // 4. Page dictionary referencing all tile XObjects cleanly
+                    val xObjDict = StringBuilder(emittedTiles.size * 24)
+                    for (tile in emittedTiles) {
+                        xObjDict.append("/").append(tile.xObjName).append(" ").append(tile.imageObjId).append(" 0 R ")
+                    }
+                    offsets[pageObjId] = cos.bytesWrittenTotal
+                    cos.writeAscii(
+                        "$pageObjId 0 obj\n" +
+                            "<< /Type /Page /Parent $pagesRootObjId 0 R " +
+                            String.format(Locale.US, "/MediaBox [0 0 %.3f %.3f] ", resolvedLayout.pageWidthPt, resolvedLayout.pageHeightPt) +
+                            "/Contents $contentObjId 0 R " +
+                            "/Resources << /XObject << $xObjDict>> >> >>\n" +
+                            "endobj\n"
+                    )
+                    pageObjectIds.add(pageObjId)
+                    convertedCount++
+                    itemSuccessfullyConverted = true
                 }
 
-                if (!conversionSucceeded || layout == null || emittedTiles.isEmpty()) {
+                if (!itemSuccessfullyConverted) {
                     val action = onImageError(
                         AvifDecodeErrorPrompt(
                             imageIndex = currentNum,
                             totalImages = total,
                             fileName = item.name,
-                            reason = decodeFailureReason ?: "Unable to decode AVIF image."
+                            reason = lastItemError ?: "Unable to decode AVIF image."
                         )
                     )
                     if (action == AvifErrorAction.SKIP) {
-                        skippedFiles.add(item.name to (decodeFailureReason ?: "Decode error"))
+                        skippedFiles.add(item.name to (lastItemError ?: "Decode error"))
                         onProgress(currentNum, total, "Skipped ${item.name} ($currentNum of $total)")
                         continue
                     } else {
                         throw CancellationException("Conversion cancelled due to error on ${item.name}")
                     }
                 }
-
-                val resolvedLayout = layout!!
-                if (pageHasTransparency) {
-                    transparentPagesCount++
-                }
-
-                // 3. Content stream (single continuous page placing all seamless vertical tile strips)
-                val contentBuilder = StringBuilder(128 + emittedTiles.size * 96)
-                contentBuilder.append("q\n")
-                resolvedLayout.clipRect?.let { cr ->
-                    contentBuilder.append(
-                        String.format(Locale.US, "%.4f %.4f %.4f %.4f re W n\n", cr[0], cr[1], cr[2], cr[3])
-                    )
-                }
-                val safeTotalH = max(1, totalHeightPx).toDouble()
-                for (tile in emittedTiles) {
-                    val topFrac = (totalHeightPx - tile.topPx).toDouble() / safeTotalH
-                    val bottomFrac = (totalHeightPx - (tile.topPx + tile.rowCountPx)).toDouble() / safeTotalH
-                    val topEdgePt = resolvedLayout.drawYPt + resolvedLayout.drawHPt * topFrac
-                    val bottomEdgePt = resolvedLayout.drawYPt + resolvedLayout.drawHPt * bottomFrac
-                    val tileHPt = max(0.0001, topEdgePt - bottomEdgePt)
-                    contentBuilder.append("q\n")
-                    contentBuilder.append(
-                        String.format(
-                            Locale.US,
-                            "%.4f 0 0 %.4f %.4f %.4f cm\n/%s Do\n",
-                            resolvedLayout.drawWPt,
-                            tileHPt,
-                            resolvedLayout.drawXPt,
-                            bottomEdgePt,
-                            tile.xObjName
-                        )
-                    )
-                    contentBuilder.append("Q\n")
-                }
-                contentBuilder.append("Q\n")
-
-                val contentObjId = allocateObjectId()
-                val pageObjId = allocateObjectId()
-                val contentBytes = contentBuilder.toString().toByteArray(Charsets.US_ASCII)
-                offsets[contentObjId] = cos.bytesWrittenTotal
-                cos.writeAscii("$contentObjId 0 obj\n<< /Length ${contentBytes.size} >>\nstream\n")
-                cos.write(contentBytes, 0, contentBytes.size)
-                cos.writeAscii("\nendstream\nendobj\n")
-
-                // 4. Page dictionary referencing all tile XObjects cleanly
-                val xObjDict = StringBuilder(emittedTiles.size * 24)
-                for (tile in emittedTiles) {
-                    xObjDict.append("/").append(tile.xObjName).append(" ").append(tile.imageObjId).append(" 0 R ")
-                }
-                offsets[pageObjId] = cos.bytesWrittenTotal
-                cos.writeAscii(
-                    "$pageObjId 0 obj\n" +
-                        "<< /Type /Page /Parent $pagesRootObjId 0 R " +
-                        String.format(Locale.US, "/MediaBox [0 0 %.3f %.3f] ", resolvedLayout.pageWidthPt, resolvedLayout.pageHeightPt) +
-                        "/Contents $contentObjId 0 R " +
-                        "/Resources << /XObject << $xObjDict>> >> >>\n" +
-                        "endobj\n"
-                )
-                pageObjectIds.add(pageObjId)
-                convertedCount++
 
                 if (currentNum % 10 == 0) {
                     System.gc()

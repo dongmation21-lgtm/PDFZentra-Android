@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.aistudio.pdftool.uxrflq"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
         versionCode = 14
         versionName = "2.4.0"
@@ -121,6 +121,8 @@ dependencies {
 
     // PDFBox Android for robust PDF rendering and processing
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation(libs.poi)
+    implementation(libs.poi.ooxml)
 
     // ML Kit Text Recognition for Scanned PDF OCR
     implementation(libs.play.services.mlkit.text.recognition)

@@ -113,7 +113,10 @@ enum class Screen {
     PDF_TO_IMAGES,
     AVIF_TO_PDF,
     IMAGE_CONVERTER,
-    SHARE_TO_TOOL
+    SHARE_TO_TOOL,
+    PDF_TO_EXCEL,
+    OCR_PDF,
+    ADD_PAGE_NUMBERS
 }
 
 enum class ExcelPageOrientation(val label: String) {
@@ -954,5 +957,50 @@ data class ImageConverterSummary(
     val fallbackNotes: List<ImageConverterFallbackNote>,
     val savedToDownloadsUri: Uri? = null
 )
+
+data class PdfToExcelItem(
+    val uri: Uri,
+    val fileName: String,
+    val fileSize: Long,
+    val pageCount: Int,
+    val selectedPages: List<Int> = emptyList(),
+    val worksheetOrganization: com.example.util.WorksheetOrganization = com.example.util.WorksheetOrganization.COMBINED,
+    val customFilename: String = "",
+    val isConverting: Boolean = false,
+    val progress: Float = 0f,
+    val progressMessage: String = "",
+    val outputExcelFile: File? = null
+)
+
+data class OcrPdfItem(
+    val uri: Uri,
+    val fileName: String,
+    val fileSize: Long,
+    val pageCount: Int,
+    val selectedPages: List<Int> = emptyList(),
+    val forceOcr: Boolean = false,
+    val selectedLanguage: String = "English",
+    val customFilename: String = "",
+    val isConverting: Boolean = false,
+    val progress: Float = 0f,
+    val progressMessage: String = "",
+    val outputPdfFile: File? = null,
+    val recognizedTextSummary: String = ""
+)
+
+data class AddPageNumbersItem(
+    val uri: Uri,
+    val fileName: String,
+    val fileSize: Long,
+    val pageCount: Int,
+    val settings: com.example.util.PageNumberSettings = com.example.util.PageNumberSettings(),
+    val isConverting: Boolean = false,
+    val progress: Float = 0f,
+    val progressMessage: String = "",
+    val outputPdfFile: File? = null
+)
+
+
+
 
 

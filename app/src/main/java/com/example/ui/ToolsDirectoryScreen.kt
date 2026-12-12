@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
@@ -166,6 +167,42 @@ fun ToolsDirectoryScreen(
                 category = ToolsCategory.CONVERT,
                 testTag = "nav_word_converter_button",
                 onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
+            ),
+            ToolDefinition(
+                id = "pdf_to_excel",
+                title = "PDF to Excel",
+                subtitle = "Convert PDF tables and text into genuine editable Microsoft Excel (.xlsx) workbooks.",
+                badge = "PDF to XLSX",
+                badgeColor = Color(0xFF059669),
+                icon = Icons.Default.TableChart,
+                iconTint = Color(0xFF059669),
+                category = ToolsCategory.CONVERT,
+                testTag = "nav_pdf_to_excel_button",
+                onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
+            ),
+            ToolDefinition(
+                id = "ocr_pdf",
+                title = "OCR PDF",
+                subtitle = "Recognize printed text in scanned PDFs and add an invisible text layer for search and selection.",
+                badge = "Searchable",
+                badgeColor = Color(0xFF7C3AED),
+                icon = Icons.Default.DocumentScanner,
+                iconTint = Color(0xFF7C3AED),
+                category = ToolsCategory.CONVERT,
+                testTag = "nav_ocr_pdf_button",
+                onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
+            ),
+            ToolDefinition(
+                id = "add_page_numbers",
+                title = "Add Page Numbers",
+                subtitle = "Insert professional headers and footers with customizable page numbers, ranges, and formats.",
+                badge = "Numbering",
+                badgeColor = Color(0xFF2563EB),
+                icon = Icons.Default.Edit,
+                iconTint = Color(0xFF2563EB),
+                category = ToolsCategory.EDIT,
+                testTag = "nav_add_page_numbers_button",
+                onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
             ),
             ToolDefinition(
                 id = "excel_to_pdf",

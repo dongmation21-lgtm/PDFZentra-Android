@@ -619,6 +619,39 @@ fun HomeDashboardContent(
                         onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
                     ),
                     FeaturedToolItem(
+                        id = "pdf_to_excel",
+                        title = "PDF to Excel",
+                        subtitle = "Convert PDF tables and documents into genuine editable spreadsheets.",
+                        badge = "PDF to XLSX",
+                        badgeColor = Color(0xFF059669),
+                        icon = Icons.Default.TableChart,
+                        iconTint = Color(0xFF059669),
+                        testTag = "home_feat_pdf_to_excel",
+                        onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
+                    ),
+                    FeaturedToolItem(
+                        id = "ocr_pdf",
+                        title = "OCR PDF",
+                        subtitle = "Convert scanned PDFs into searchable documents.",
+                        badge = "Searchable",
+                        badgeColor = Color(0xFF7C3AED),
+                        icon = Icons.Default.DocumentScanner,
+                        iconTint = Color(0xFF7C3AED),
+                        testTag = "home_feat_ocr_pdf",
+                        onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
+                    ),
+                    FeaturedToolItem(
+                        id = "add_page_numbers",
+                        title = "Add Page Numbers",
+                        subtitle = "Insert professional headers or footers with customizable numbering.",
+                        badge = "Numbering",
+                        badgeColor = Color(0xFF2563EB),
+                        icon = Icons.Default.Edit,
+                        iconTint = Color(0xFF2563EB),
+                        testTag = "home_feat_add_page_numbers",
+                        onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
+                    ),
+                    FeaturedToolItem(
                         id = "excel_to_pdf",
                         title = "Excel to PDF",
                         subtitle = "Convert spreadsheets (.xlsx, .xls, .csv) to vector PDF.",

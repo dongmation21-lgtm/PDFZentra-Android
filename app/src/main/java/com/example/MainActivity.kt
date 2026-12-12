@@ -60,6 +60,9 @@ import com.example.ui.PdfProtectScreen
 import com.example.ui.PdfSignScreen
 import com.example.ui.PdfToImagesScreen
 import com.example.ui.PdfUnlockScreen
+import com.example.ui.PdfToExcelScreen
+import com.example.ui.OcrPdfScreen
+import com.example.ui.AddPageNumbersScreen
 import com.example.ui.SplashScreen
 import com.example.ui.WatermarkPdfScreen
 import com.example.ui.WordConverterScreen
@@ -208,6 +211,9 @@ fun PdfToolApp(viewModel: PdfToolViewModel) {
                 Screen.PDF_TO_IMAGES -> PdfToImagesScreen(viewModel = viewModel)
                 Screen.AVIF_TO_PDF -> AvifToPdfScreen(viewModel = viewModel)
                 Screen.IMAGE_CONVERTER -> ImageConverterScreen(viewModel = viewModel)
+                Screen.PDF_TO_EXCEL -> PdfToExcelScreen(viewModel = viewModel, onNavigateBack = { viewModel.navigateTo(Screen.MAIN) })
+                Screen.OCR_PDF -> OcrPdfScreen(viewModel = viewModel, onNavigateBack = { viewModel.navigateTo(Screen.MAIN) })
+                Screen.ADD_PAGE_NUMBERS -> AddPageNumbersScreen(viewModel = viewModel, onNavigateBack = { viewModel.navigateTo(Screen.MAIN) })
                 Screen.SHARE_TO_TOOL -> com.example.ui.ShareToToolScreen(viewModel = viewModel)
             }
         }
