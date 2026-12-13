@@ -14,14 +14,20 @@ class PdfApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         try {
-            val existingApp = FirebaseApp.getApps(this).firstOrNull()
-            val firebaseApp = existingApp ?: FirebaseApp.initializeApp(this)
+            val existingApp = try {
+                FirebaseApp.getApps(this).firstOrNull()
+            } catch (e: Exception) {
+                null
+            }
+            val firebaseApp = existingApp ?: try {
+                FirebaseApp.initializeApp(this)
+            } catch (e: Exception) {
+                null
+            }
             if (firebaseApp != null) {
                 Log.d(TAG, "FirebaseApp initialized successfully: ${firebaseApp.name}")
-                val defaultInstance = FirebaseApp.getInstance()
-                Log.d(TAG, "FirebaseApp.getInstance() verified successfully.")
             } else {
-                Log.e(TAG, "FirebaseApp.initializeApp(this) returned null.")
+                Log.e(TAG, "FirebaseApp initialization returned null.")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize FirebaseApp: ${e.localizedMessage}", e)

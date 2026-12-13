@@ -139,40 +139,50 @@ object RewardedAdManager {
     }
 
     fun syncRewardFromFirestore() {
-        val uid = Firebase.auth.currentUser?.uid ?: return
-        val db = Firebase.firestore
-        db.collection("users").document(uid).collection("rewards").document("status")
-            .get()
-            .addOnSuccessListener { doc ->
-                if (doc.exists()) {
-                    val credits = doc.getLong("credits")?.toInt() ?: 0
-                    val watchCount = doc.getLong("adWatchCount")?.toInt() ?: 0
-                    val expiresAt = doc.getLong("expiresAt")?.toLong() ?: 0L
-                    val status = RewardStatus(credits = credits, adWatchCount = watchCount, expiresAt = expiresAt)
-                    if (!status.isExpired) {
-                        _rewardStatus.value = status
-                    } else {
-                        // Mark expired in state
-                        _rewardStatus.value = RewardStatus(credits = 0, adWatchCount = watchCount, expiresAt = expiresAt)
+        try {
+            val auth = try { com.google.firebase.auth.FirebaseAuth.getInstance() } catch (e: Exception) { null }
+            val uid = auth?.currentUser?.uid ?: return
+            val db = try { com.google.firebase.firestore.FirebaseFirestore.getInstance() } catch (e: Exception) { null } ?: return
+            db.collection("users").document(uid).collection("rewards").document("status")
+                .get()
+                .addOnSuccessListener { doc ->
+                    if (doc.exists()) {
+                        val credits = doc.getLong("credits")?.toInt() ?: 0
+                        val watchCount = doc.getLong("adWatchCount")?.toInt() ?: 0
+                        val expiresAt = doc.getLong("expiresAt")?.toLong() ?: 0L
+                        val status = RewardStatus(credits = credits, adWatchCount = watchCount, expiresAt = expiresAt)
+                        if (!status.isExpired) {
+                            _rewardStatus.value = status
+                        } else {
+                            // Mark expired in state
+                            _rewardStatus.value = RewardStatus(credits = 0, adWatchCount = watchCount, expiresAt = expiresAt)
+                        }
                     }
                 }
-            }
-            .addOnFailureListener { _ -> }
+                .addOnFailureListener { _ -> }
+        } catch (e: Exception) {
+            Log.e("RewardedAdManager", "Failed to sync reward from Firestore: ${e.localizedMessage}")
+        }
     }
 
     private fun saveRewardToFirestore(status: RewardStatus) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
-        val db = Firebase.firestore
-        val data = mapOf(
-            "credits" to status.credits,
-            "adWatchCount" to status.adWatchCount,
-            "expiresAt" to status.expiresAt,
-            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-        )
-        db.collection("users").document(uid).collection("rewards").document("status")
-            .set(data)
-            .addOnFailureListener { log ->
-                Log.e("RewardedAdManager", "Failed to save reward to Firestore", log)
-            }
+        try {
+            val auth = try { com.google.firebase.auth.FirebaseAuth.getInstance() } catch (e: Exception) { null }
+            val uid = auth?.currentUser?.uid ?: return
+            val db = try { com.google.firebase.firestore.FirebaseFirestore.getInstance() } catch (e: Exception) { null } ?: return
+            val data = mapOf(
+                "credits" to status.credits,
+                "adWatchCount" to status.adWatchCount,
+                "expiresAt" to status.expiresAt,
+                "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+            )
+            db.collection("users").document(uid).collection("rewards").document("status")
+                .set(data)
+                .addOnFailureListener { log ->
+                    Log.e("RewardedAdManager", "Failed to save reward to Firestore", log)
+                }
+        } catch (e: Exception) {
+            Log.e("RewardedAdManager", "Failed to save reward to Firestore: ${e.localizedMessage}")
+        }
     }
 }
