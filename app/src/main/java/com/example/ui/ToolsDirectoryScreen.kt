@@ -73,7 +73,7 @@ import com.example.ui.theme.appTokens
 import com.example.viewmodel.PdfToolViewModel
 
 enum class ToolsCategory(val label: String) {
-    ALL("All (17)"),
+    ALL("All"),
     CONVERT("Convert & Scan"),
     EDIT("Edit & Organize"),
     COMPRESS("Compress & Optimize"),
@@ -106,249 +106,7 @@ fun ToolsDirectoryScreen(
     val gridColumns = if (configuration.screenWidthDp >= 840) 3 else 2
 
     val allTools = remember(viewModel) {
-        listOf(
-            ToolDefinition(
-                id = "image_to_pdf",
-                title = "Image to PDF",
-                subtitle = "Batch convert photos into PDF with 100% original dimensions, zero borders & lossless quality.",
-                badge = "Lossless",
-                badgeColor = Color(0xFF10B981),
-                icon = Icons.Default.Image,
-                iconTint = Color(0xFF10B981),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_image_to_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.IMAGE_TO_PDF) }
-            ),
-            ToolDefinition(
-                id = "avif_to_pdf",
-                title = "AVIF to PDF",
-                subtitle = "Convert up to 700 AVIF images into high-quality PDFs with streaming memory efficiency.",
-                badge = "AVIF 700+",
-                badgeColor = Color(0xFFD97706),
-                icon = Icons.Default.Collections,
-                iconTint = Color(0xFFD97706),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_avif_to_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.AVIF_TO_PDF) }
-            ),
-            ToolDefinition(
-                id = "image_converter",
-                title = "Image Converter",
-                subtitle = "Batch convert up to 1,000 JPG, PNG, WebP & AVIF images into a verified ZIP archive.",
-                badge = "1,000 Batch",
-                badgeColor = Color(0xFFF59E0B),
-                icon = Icons.Default.Transform,
-                iconTint = Color(0xFFF59E0B),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_image_converter_button",
-                onClick = { viewModel.navigateTo(Screen.IMAGE_CONVERTER) }
-            ),
-
-            ToolDefinition(
-                id = "doc_scanner",
-                title = "Doc Scanner",
-                subtitle = "Scan physical papers with camera edge detection, 4-corner perspective warp & filters.",
-                badge = "Camera Warp",
-                badgeColor = Color(0xFF14B8A6),
-                icon = Icons.Default.DocumentScanner,
-                iconTint = Color(0xFF14B8A6),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_document_scanner_button",
-                onClick = { viewModel.startDocumentScanner() }
-            ),
-            ToolDefinition(
-                id = "word_converter",
-                title = "PDF ↔ Word",
-                subtitle = "Bi-directional document converter: PDF to editable DOCX and DOCX to PDF.",
-                badge = "DOCX ↔ PDF",
-                badgeColor = Color(0xFF3B82F6),
-                icon = Icons.Default.SwapHoriz,
-                iconTint = Color(0xFF3B82F6),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_word_converter_button",
-                onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
-            ),
-            ToolDefinition(
-                id = "pdf_to_excel",
-                title = "PDF to Excel",
-                subtitle = "Convert PDF tables and text into genuine editable Microsoft Excel (.xlsx) workbooks.",
-                badge = "PDF to XLSX",
-                badgeColor = Color(0xFF059669),
-                icon = Icons.Default.TableChart,
-                iconTint = Color(0xFF059669),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_pdf_to_excel_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
-            ),
-            ToolDefinition(
-                id = "ocr_pdf",
-                title = "OCR PDF",
-                subtitle = "Recognize printed text in scanned PDFs and add an invisible text layer for search and selection.",
-                badge = "Searchable",
-                badgeColor = Color(0xFF7C3AED),
-                icon = Icons.Default.DocumentScanner,
-                iconTint = Color(0xFF7C3AED),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_ocr_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
-            ),
-            ToolDefinition(
-                id = "add_page_numbers",
-                title = "Add Page Numbers",
-                subtitle = "Insert professional headers and footers with customizable page numbers, ranges, and formats.",
-                badge = "Numbering",
-                badgeColor = Color(0xFF2563EB),
-                icon = Icons.Default.Edit,
-                iconTint = Color(0xFF2563EB),
-                category = ToolsCategory.EDIT,
-                testTag = "nav_add_page_numbers_button",
-                onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
-            ),
-            ToolDefinition(
-                id = "excel_to_pdf",
-                title = "Excel to PDF",
-                subtitle = "Convert Excel spreadsheets (.xlsx, .xls, .csv) into clean vector PDF documents.",
-                badge = "XLSX + CSV",
-                badgeColor = Color(0xFF10B981),
-                icon = Icons.Default.TableChart,
-                iconTint = Color(0xFF10B981),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_excel_to_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.EXCEL_TO_PDF) }
-            ),
-            ToolDefinition(
-                id = "pdf_to_images",
-                title = "PDF to Images",
-                subtitle = "Extract original embedded images untouched or render full PDF pages to PNG/JPG.",
-                badge = "Extract + PNG",
-                badgeColor = Color(0xFF06B6D4),
-                icon = Icons.Default.PhotoLibrary,
-                iconTint = Color(0xFF06B6D4),
-                category = ToolsCategory.CONVERT,
-                testTag = "nav_pdf_to_images_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_TO_IMAGES) }
-            ),
-            ToolDefinition(
-                id = "hyperlink_tool",
-                title = "Hyperlink Tool",
-                subtitle = "Open any PDF and attach clickable URL links with interactive draggable bounds.",
-                badge = "Interactive",
-                badgeColor = Color(0xFF0284C7),
-                icon = Icons.Default.AddLink,
-                iconTint = Color(0xFF0284C7),
-                category = ToolsCategory.EDIT,
-                testTag = "nav_hyperlink_creator_button",
-                onClick = { viewModel.navigateTo(Screen.HYPERLINK_TOOL) }
-            ),
-            ToolDefinition(
-                id = "pdf_editor",
-                title = "PDF Editor",
-                subtitle = "Annotate documents: add text, photos, freehand drawing, highlights, shapes and whiteout.",
-                badge = "Full Suite",
-                badgeColor = Color(0xFF06B6D4),
-                icon = Icons.Default.EditNote,
-                iconTint = Color(0xFF06B6D4),
-                category = ToolsCategory.EDIT,
-                testTag = "nav_pdf_editor_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_EDITOR) }
-            ),
-            ToolDefinition(
-                id = "watermark_pdf",
-                title = "Watermark PDF",
-                subtitle = "Stamp text or logo image watermarks with precise opacity, rotation, layers and ranges.",
-                badge = "Text & Image",
-                badgeColor = Color(0xFF0D9488),
-                icon = Icons.AutoMirrored.Filled.BrandingWatermark,
-                iconTint = Color(0xFF0D9488),
-                category = ToolsCategory.EDIT,
-                testTag = "nav_watermark_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.WATERMARK_PDF) }
-            ),
-            ToolDefinition(
-                id = "pdf_organize",
-                title = "PDF Organize",
-                subtitle = "Rearrange, rotate 90° increments, delete unwanted pages or extract selected pages.",
-                badge = "Organize",
-                badgeColor = Color(0xFF6366F1),
-                icon = Icons.Default.GridView,
-                iconTint = Color(0xFF6366F1),
-                category = ToolsCategory.EDIT,
-                testTag = "nav_pdf_organize_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_ORGANIZE) }
-            ),
-            ToolDefinition(
-                id = "image_compression",
-                title = "Image Compress",
-                subtitle = "Batch compress images with streaming memory savings and adjustable quality sliders.",
-                badge = "Batch",
-                badgeColor = Color(0xFF6366F1),
-                icon = Icons.Default.Compress,
-                iconTint = Color(0xFF6366F1),
-                category = ToolsCategory.COMPRESS,
-                testTag = "nav_image_compression_button",
-                onClick = { viewModel.navigateTo(Screen.IMAGE_COMPRESSION) }
-            ),
-            ToolDefinition(
-                id = "pdf_compression",
-                title = "PDF Compress",
-                subtitle = "Smart shrink PDF file size with 3 presets while preserving hyperlinks and readability.",
-                badge = "Smart Shrink",
-                badgeColor = Color(0xFF8B5CF6),
-                icon = Icons.Default.Compress,
-                iconTint = Color(0xFF8B5CF6),
-                category = ToolsCategory.COMPRESS,
-                testTag = "nav_pdf_compression_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_COMPRESSION) }
-            ),
-            ToolDefinition(
-                id = "merge_pdf",
-                title = "Merge PDF",
-                subtitle = "Combine multiple PDFs into one document. Reorder pages preserving text and vector links.",
-                badge = "Multi-file",
-                badgeColor = Color(0xFFEF4444),
-                icon = Icons.AutoMirrored.Filled.CallMerge,
-                iconTint = Color(0xFFEF4444),
-                category = ToolsCategory.PROTECT,
-                testTag = "nav_merge_pdf_button",
-                onClick = { viewModel.navigateTo(Screen.MERGE_PDF) }
-            ),
-            ToolDefinition(
-                id = "pdf_protect",
-                title = "PDF Protect",
-                subtitle = "Lock sensitive PDFs with genuine AES-256 standard encryption & opening passwords.",
-                badge = "AES-256",
-                badgeColor = Color(0xFF10B981),
-                icon = Icons.Default.Security,
-                iconTint = Color(0xFF10B981),
-                category = ToolsCategory.PROTECT,
-                testTag = "nav_pdf_protect_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_PROTECT) }
-            ),
-            ToolDefinition(
-                id = "pdf_unlock",
-                title = "PDF Unlock",
-                subtitle = "Authenticate with owner password to permanently remove restrictions and password locks.",
-                badge = "Unlock",
-                badgeColor = Color(0xFFF59E0B),
-                icon = Icons.Default.LockOpen,
-                iconTint = Color(0xFFF59E0B),
-                category = ToolsCategory.PROTECT,
-                testTag = "nav_pdf_unlock_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_UNLOCK) }
-            ),
-            ToolDefinition(
-                id = "pdf_sign",
-                title = "PDF Sign",
-                subtitle = "Draw, type calligraphic signatures or stamp transparent PNG seals onto pages.",
-                badge = "Vector Stamp",
-                badgeColor = Color(0xFFF43F5E),
-                icon = Icons.Default.Draw,
-                iconTint = Color(0xFFF43F5E),
-                category = ToolsCategory.PROTECT,
-                testTag = "nav_pdf_sign_button",
-                onClick = { viewModel.navigateTo(Screen.PDF_SIGN) }
-            )
-        )
+        getAllToolDefinitions(viewModel)
     }
 
     val filteredTools = remember(searchQuery, selectedCategory, allTools) {
@@ -378,7 +136,7 @@ fun ToolsDirectoryScreen(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "17 Powerful tools for all your document workflows.",
+                text = "${allTools.size} Powerful tools for all your document workflows.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
@@ -424,12 +182,13 @@ fun ToolsDirectoryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ToolsCategory.values().forEach { category ->
+                val labelText = if (category == ToolsCategory.ALL) "All (${allTools.size})" else category.label
                 FilterChip(
                     selected = selectedCategory == category,
                     onClick = { selectedCategory = category },
                     label = {
                         Text(
-                            text = category.label,
+                            text = labelText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (selectedCategory == category) FontWeight.Bold else FontWeight.Normal
                         )
@@ -564,4 +323,249 @@ private fun DirectoryToolCard(
             )
         }
     }
+}
+
+fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
+    return listOf(
+        ToolDefinition(
+            id = "image_to_pdf",
+            title = "Image to PDF",
+            subtitle = "Batch convert photos into PDF with 100% original dimensions, zero borders & lossless quality.",
+            badge = "Lossless",
+            badgeColor = Color(0xFF10B981),
+            icon = Icons.Default.Image,
+            iconTint = Color(0xFF10B981),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_image_to_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.IMAGE_TO_PDF) }
+        ),
+        ToolDefinition(
+            id = "avif_to_pdf",
+            title = "AVIF to PDF",
+            subtitle = "Convert up to 700 AVIF images into high-quality PDFs with streaming memory efficiency.",
+            badge = "AVIF 700+",
+            badgeColor = Color(0xFFD97706),
+            icon = Icons.Default.Collections,
+            iconTint = Color(0xFFD97706),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_avif_to_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.AVIF_TO_PDF) }
+        ),
+        ToolDefinition(
+            id = "image_converter",
+            title = "Image Converter",
+            subtitle = "Batch convert up to 1,000 JPG, PNG, WebP & AVIF images into a verified ZIP archive.",
+            badge = "1,000 Batch",
+            badgeColor = Color(0xFFF59E0B),
+            icon = Icons.Default.Transform,
+            iconTint = Color(0xFFF59E0B),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_image_converter_button",
+            onClick = { viewModel.navigateTo(Screen.IMAGE_CONVERTER) }
+        ),
+        ToolDefinition(
+            id = "doc_scanner",
+            title = "Doc Scanner",
+            subtitle = "Scan physical papers with camera edge detection, 4-corner perspective warp & filters.",
+            badge = "Camera Warp",
+            badgeColor = Color(0xFF14B8A6),
+            icon = Icons.Default.DocumentScanner,
+            iconTint = Color(0xFF14B8A6),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_document_scanner_button",
+            onClick = { viewModel.startDocumentScanner() }
+        ),
+        ToolDefinition(
+            id = "word_converter",
+            title = "PDF ↔ Word",
+            subtitle = "Bi-directional document converter: PDF to editable DOCX and DOCX to PDF.",
+            badge = "DOCX ↔ PDF",
+            badgeColor = Color(0xFF3B82F6),
+            icon = Icons.Default.SwapHoriz,
+            iconTint = Color(0xFF3B82F6),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_word_converter_button",
+            onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
+        ),
+        ToolDefinition(
+            id = "pdf_to_excel",
+            title = "PDF to Excel",
+            subtitle = "Convert PDF tables and text into genuine editable Microsoft Excel (.xlsx) workbooks.",
+            badge = "PDF to XLSX",
+            badgeColor = Color(0xFF059669),
+            icon = Icons.Default.TableChart,
+            iconTint = Color(0xFF059669),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_pdf_to_excel_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
+        ),
+        ToolDefinition(
+            id = "ocr_pdf",
+            title = "OCR PDF",
+            subtitle = "Recognize printed text in scanned PDFs and add an invisible text layer for search and selection.",
+            badge = "Searchable",
+            badgeColor = Color(0xFF7C3AED),
+            icon = Icons.Default.DocumentScanner,
+            iconTint = Color(0xFF7C3AED),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_ocr_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
+        ),
+        ToolDefinition(
+            id = "add_page_numbers",
+            title = "Add Page Numbers",
+            subtitle = "Insert professional headers and footers with customizable page numbers, ranges, and formats.",
+            badge = "Numbering",
+            badgeColor = Color(0xFF2563EB),
+            icon = Icons.Default.Edit,
+            iconTint = Color(0xFF2563EB),
+            category = ToolsCategory.EDIT,
+            testTag = "nav_add_page_numbers_button",
+            onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
+        ),
+        ToolDefinition(
+            id = "excel_to_pdf",
+            title = "Excel to PDF",
+            subtitle = "Convert Excel spreadsheets (.xlsx, .xls, .csv) into clean vector PDF documents.",
+            badge = "XLSX + CSV",
+            badgeColor = Color(0xFF10B981),
+            icon = Icons.Default.TableChart,
+            iconTint = Color(0xFF10B981),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_excel_to_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.EXCEL_TO_PDF) }
+        ),
+        ToolDefinition(
+            id = "pdf_to_images",
+            title = "PDF to Images",
+            subtitle = "Extract original embedded images untouched or render full PDF pages to PNG/JPG.",
+            badge = "Extract + PNG",
+            badgeColor = Color(0xFF06B6D4),
+            icon = Icons.Default.PhotoLibrary,
+            iconTint = Color(0xFF06B6D4),
+            category = ToolsCategory.CONVERT,
+            testTag = "nav_pdf_to_images_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_TO_IMAGES) }
+        ),
+        ToolDefinition(
+            id = "hyperlink_tool",
+            title = "Hyperlink Tool",
+            subtitle = "Open any PDF and attach clickable URL links with interactive draggable bounds.",
+            badge = "Interactive",
+            badgeColor = Color(0xFF0284C7),
+            icon = Icons.Default.AddLink,
+            iconTint = Color(0xFF0284C7),
+            category = ToolsCategory.EDIT,
+            testTag = "nav_hyperlink_creator_button",
+            onClick = { viewModel.navigateTo(Screen.HYPERLINK_TOOL) }
+        ),
+        ToolDefinition(
+            id = "pdf_editor",
+            title = "PDF Editor",
+            subtitle = "Annotate documents: add text, photos, freehand drawing, highlights, shapes and whiteout.",
+            badge = "Full Suite",
+            badgeColor = Color(0xFF06B6D4),
+            icon = Icons.Default.EditNote,
+            iconTint = Color(0xFF06B6D4),
+            category = ToolsCategory.EDIT,
+            testTag = "nav_pdf_editor_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_EDITOR) }
+        ),
+        ToolDefinition(
+            id = "watermark_pdf",
+            title = "Watermark PDF",
+            subtitle = "Stamp text or logo image watermarks with precise opacity, rotation, layers and ranges.",
+            badge = "Text & Image",
+            badgeColor = Color(0xFF0D9488),
+            icon = Icons.AutoMirrored.Filled.BrandingWatermark,
+            iconTint = Color(0xFF0D9488),
+            category = ToolsCategory.EDIT,
+            testTag = "nav_watermark_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.WATERMARK_PDF) }
+        ),
+        ToolDefinition(
+            id = "pdf_organize",
+            title = "PDF Organize",
+            subtitle = "Rearrange, rotate 90° increments, delete unwanted pages or extract selected pages.",
+            badge = "Organize",
+            badgeColor = Color(0xFF6366F1),
+            icon = Icons.Default.GridView,
+            iconTint = Color(0xFF6366F1),
+            category = ToolsCategory.EDIT,
+            testTag = "nav_pdf_organize_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_ORGANIZE) }
+        ),
+        ToolDefinition(
+            id = "image_compression",
+            title = "Image Compress",
+            subtitle = "Batch compress images with streaming memory savings and adjustable quality sliders.",
+            badge = "Batch",
+            badgeColor = Color(0xFF6366F1),
+            icon = Icons.Default.Compress,
+            iconTint = Color(0xFF6366F1),
+            category = ToolsCategory.COMPRESS,
+            testTag = "nav_image_compression_button",
+            onClick = { viewModel.navigateTo(Screen.IMAGE_COMPRESSION) }
+        ),
+        ToolDefinition(
+            id = "pdf_compression",
+            title = "PDF Compress",
+            subtitle = "Smart shrink PDF file size with 3 presets while preserving hyperlinks and readability.",
+            badge = "Smart Shrink",
+            badgeColor = Color(0xFF8B5CF6),
+            icon = Icons.Default.Compress,
+            iconTint = Color(0xFF8B5CF6),
+            category = ToolsCategory.COMPRESS,
+            testTag = "nav_pdf_compression_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_COMPRESSION) }
+        ),
+        ToolDefinition(
+            id = "merge_pdf",
+            title = "Merge PDF",
+            subtitle = "Combine multiple PDFs into one document. Reorder pages preserving text and vector links.",
+            badge = "Multi-file",
+            badgeColor = Color(0xFFEF4444),
+            icon = Icons.AutoMirrored.Filled.CallMerge,
+            iconTint = Color(0xFFEF4444),
+            category = ToolsCategory.PROTECT,
+            testTag = "nav_merge_pdf_button",
+            onClick = { viewModel.navigateTo(Screen.MERGE_PDF) }
+        ),
+        ToolDefinition(
+            id = "pdf_protect",
+            title = "PDF Protect",
+            subtitle = "Lock sensitive PDFs with genuine AES-256 standard encryption & opening passwords.",
+            badge = "AES-256",
+            badgeColor = Color(0xFF10B981),
+            icon = Icons.Default.Security,
+            iconTint = Color(0xFF10B981),
+            category = ToolsCategory.PROTECT,
+            testTag = "nav_pdf_protect_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_PROTECT) }
+        ),
+        ToolDefinition(
+            id = "pdf_unlock",
+            title = "PDF Unlock",
+            subtitle = "Authenticate with owner password to permanently remove restrictions and password locks.",
+            badge = "Unlock",
+            badgeColor = Color(0xFFF59E0B),
+            icon = Icons.Default.LockOpen,
+            iconTint = Color(0xFFF59E0B),
+            category = ToolsCategory.PROTECT,
+            testTag = "nav_pdf_unlock_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_UNLOCK) }
+        ),
+        ToolDefinition(
+            id = "pdf_sign",
+            title = "PDF Sign",
+            subtitle = "Draw, type calligraphic signatures or stamp transparent PNG seals onto pages.",
+            badge = "Vector Stamp",
+            badgeColor = Color(0xFFF43F5E),
+            icon = Icons.Default.Draw,
+            iconTint = Color(0xFFF43F5E),
+            category = ToolsCategory.PROTECT,
+            testTag = "nav_pdf_sign_button",
+            onClick = { viewModel.navigateTo(Screen.PDF_SIGN) }
+        )
+    )
 }

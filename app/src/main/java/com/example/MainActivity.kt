@@ -83,8 +83,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (Firebase.auth.currentUser == null) {
-            Firebase.auth.signInAnonymously()
+        try {
+            val auth = com.google.firebase.Firebase.auth
+            if (auth.currentUser == null) {
+                auth.signInAnonymously()
+                    .addOnSuccessListener { result ->
+                        android.util.Log.d("MainActivity", "Anonymous authentication successful: ${result.user?.uid}")
+                    }
+                    .addOnFailureListener { exception ->
+                        android.util.Log.e("MainActivity", "Anonymous authentication failed: ${exception.localizedMessage}", exception)
+                    }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Error initiating anonymous authentication: ${e.localizedMessage}", e)
         }
 
         // Start edge-to-edge in dark system-bar mode and hide status bar during splash so cold launch never flashes white or shows chrome

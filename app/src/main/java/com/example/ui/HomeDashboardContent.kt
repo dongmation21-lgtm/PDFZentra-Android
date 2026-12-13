@@ -112,6 +112,7 @@ fun HomeDashboardContent(
     var fileToRename by remember { mutableStateOf<File?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
+    val totalTools = remember(viewModel) { getAllToolDefinitions(viewModel).size }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -198,7 +199,7 @@ fun HomeDashboardContent(
                         ) {
                             HeroIndicatorChip(
                                 icon = Icons.Default.Description,
-                                label = "17 PDF Tools",
+                                label = "$totalTools PDF Tools",
                                 modifier = Modifier.weight(1f)
                             )
                             HeroIndicatorChip(
@@ -519,7 +520,7 @@ fun HomeDashboardContent(
                             border = BorderStroke(1.dp, tokens.border)
                         ) {
                             Text(
-                                text = "17 Total",
+                                text = "$totalTools Total",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = tokens.textSecondary,
