@@ -201,6 +201,14 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     private val _customPdfFileName = MutableStateFlow("Images_To_PDF.pdf")
     val customPdfFileName: StateFlow<String> = _customPdfFileName.asStateFlow()
 
+    private fun requireRewardOrNotify(): Boolean {
+        if (!RewardedAdManager.hasValidCredits()) {
+            _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+            return false
+        }
+        return true
+    }
+
     // Selected Saved Thumbnail for Image to PDF Conversion
     private val _selectedThumbnailForConversion = MutableStateFlow(ThumbnailSelection.NONE)
     val selectedThumbnailForConversion: StateFlow<ThumbnailSelection> = _selectedThumbnailForConversion.asStateFlow()
@@ -1084,6 +1092,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         val cleanName = FileUtils.sanitizeFileName(rawName)
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val mode = _imageToPdfMode.value
             val destFile = File(FileUtils.createOutputDir(context), cleanName)
 
@@ -1153,11 +1170,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to create PDF: ${e.message ?: "Unknown error"}"
@@ -1306,6 +1325,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val quality = _compressionQuality.value
             val compressedFiles = mutableListOf<File>()
             var originalTotal = 0L
@@ -1368,10 +1396,12 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             } catch (e: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Compression failed: ${e.message ?: "Unknown error"}"
@@ -1477,6 +1507,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val destFile = File(FileUtils.createOutputDir(context), "Merged_$timeStamp.pdf")
             var expectedPages = 0
@@ -1521,11 +1560,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to merge PDFs: ${e.message ?: "Unknown error"}"
@@ -1616,6 +1657,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val cleanName = pdf.name.substringBeforeLast(".")
             val destFile = File(FileUtils.createOutputDir(context), "${cleanName}_with_links_$timeStamp.pdf")
@@ -1639,6 +1689,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
                 val fileSize = destFile.length()
                 if (fileSize > PdfUtils.MAX_PDF_SIZE_BYTES) {
+                    RewardedAdManager.releaseReservation(reservationId)
                     withContext(Dispatchers.Main) {
                         _progress.value = OperationProgress(isRunning = false)
                         _oversizedPdf.value = OversizedPdfState(
@@ -1668,6 +1719,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to add hyperlinks: ${e.message ?: "Unknown error"}"
@@ -2082,6 +2134,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val sanitizedName = FileUtils.sanitizeFileName(
                 rawName = settingsSnapshot.outputFileName,
                 defaultName = "AVIF_Converted.pdf"
@@ -2154,12 +2215,14 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _avifDecodeErrorPrompt.value = null
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Throwable) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _avifDecodeErrorPrompt.value = null
                     _progress.value = OperationProgress(isRunning = false)
@@ -2288,6 +2351,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         imageConverterJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _imageConverterProgress.value = ImageConverterProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             var lastUiPushMs = 0L
             try {
                 val summary = ImageConverterEngine.convertBatch(
@@ -2311,11 +2383,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     _imageConverterSummary.value = summary
                 }
             } catch (ce: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _imageConverterProgress.value = ImageConverterProgress(isRunning = false)
                     _imageConverterInfoBanner.value = "Conversion cancelled. Temporary files were cleaned up."
                 }
             } catch (t: Throwable) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _imageConverterProgress.value = ImageConverterProgress(isRunning = false)
                     _errorMessage.value = t.message ?: "Image conversion failed."
@@ -3036,6 +3110,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val rawName = customFilename?.trim()?.takeIf { it.isNotEmpty() } ?: "Scan_$timeStamp"
             val sanitizedBase = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_").removeSuffix(".pdf")
@@ -3087,11 +3170,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to export PDF: ${e.message ?: "Unknown error"}"
@@ -3157,6 +3242,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val cleanBaseName = item.name.substringBeforeLast(".")
             val destFile = File(FileUtils.createOutputDir(context), "${cleanBaseName}_compressed_$timeStamp.pdf")
@@ -3189,6 +3283,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 if (originalSize > 0 && compressedSize >= originalSize) {
                     // PDF was already optimized
                     destFile.delete()
+                    RewardedAdManager.releaseReservation(reservationId)
                     withContext(Dispatchers.Main) {
                         _progress.value = OperationProgress(isRunning = false)
                         _errorMessage.value = "This PDF is already optimized. Further compression would reduce quality without meaningfully reducing file size (${FileUtils.formatFileSize(originalSize)})."
@@ -3219,11 +3314,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = e.message ?: "Failed to compress PDF."
@@ -3330,6 +3427,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val outDir = FileUtils.createOutputDir(context)
             val destFile = File(outDir, outName)
 
@@ -3382,11 +3488,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = e.message ?: "Failed to protect PDF."
@@ -3478,6 +3586,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val outDir = FileUtils.createOutputDir(context)
             val destFile = File(outDir, outName)
 
@@ -3526,11 +3643,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = e.message ?: "Failed to unlock PDF."
@@ -4387,6 +4506,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val outDir = FileUtils.createOutputDir(context)
             val destFile = File(outDir, outName)
 
@@ -4430,11 +4558,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = e.message ?: "Failed to save edited PDF."
@@ -4567,6 +4697,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         )
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             val outDir = FileUtils.createOutputDir(context)
             val destFile = File(outDir, outName)
 
@@ -4638,11 +4777,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = e.message ?: "Conversion failed."
@@ -4874,6 +5015,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
         isCancellationRequested = false
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
                 _progress.value = OperationProgress(
                     isRunning = true,
@@ -4913,11 +5063,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to sign PDF: ${e.message}"
@@ -5122,6 +5274,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
         isCancellationRequested = false
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
                 _progress.value = OperationProgress(
                     isRunning = true,
@@ -5167,11 +5328,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to apply watermark: ${e.message}"
@@ -5397,6 +5560,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
         isCancellationRequested = false
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
                 _progress.value = OperationProgress(
                     isRunning = true,
@@ -5436,11 +5608,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to organize PDF: ${e.message}"
@@ -5475,6 +5649,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
         isCancellationRequested = false
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
                 _progress.value = OperationProgress(
                     isRunning = true,
@@ -5514,11 +5697,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (e: CancellationException) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
                 destFile.delete()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Failed to extract pages: ${e.message}"
@@ -5608,6 +5793,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         isCancellationRequested = false
 
         activeJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _progress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
                 _progress.value = OperationProgress(
                     isRunning = true,
@@ -5661,6 +5855,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 } else {
+                    RewardedAdManager.releaseReservation(reservationId)
                     val err = result.exceptionOrNull()?.message ?: "Conversion failed"
                     withContext(Dispatchers.Main) {
                         _progress.value = OperationProgress(isRunning = false)
@@ -5668,10 +5863,12 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             } catch (e: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                 }
             } catch (e: Exception) {
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _progress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "Error during conversion: ${e.message}"
@@ -5782,15 +5979,26 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
             "Rendering Full Pages"
         }
 
-        _pdfToImagesProgress.value = OperationProgress(
-            isRunning = true,
-            title = modeTitle,
-            current = 0,
-            total = source.pageCount.coerceAtLeast(1),
-            detail = "Preparing streaming pipeline..."
-        )
-
         pdfToImagesJob = viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _pdfToImagesProgress.value = OperationProgress(isRunning = false)
+                    _errorMessage.value = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                }
+                return@launch
+            }
+
+            withContext(Dispatchers.Main) {
+                _pdfToImagesProgress.value = OperationProgress(
+                    isRunning = true,
+                    title = modeTitle,
+                    current = 0,
+                    total = source.pageCount.coerceAtLeast(1),
+                    detail = "Preparing streaming pipeline..."
+                )
+            }
+
             val sessionDir = PdfToImagesUtils.createSessionOutputDir(context, source.name)
             try {
                 val summary = if (currentSettings.mode == PdfToImagesMode.EXTRACT_ORIGINAL_IMAGES) {
@@ -5838,17 +6046,20 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
             } catch (_: CancellationException) {
                 sessionDir.deleteRecursively()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _pdfToImagesProgress.value = OperationProgress(isRunning = false)
                 }
             } catch (sec: SecurityException) {
                 sessionDir.deleteRecursively()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _pdfToImagesProgress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = sec.message ?: "Password required or incorrect password."
                 }
             } catch (e: Exception) {
                 sessionDir.deleteRecursively()
+                RewardedAdManager.releaseReservation(reservationId)
                 withContext(Dispatchers.Main) {
                     _pdfToImagesProgress.value = OperationProgress(isRunning = false)
                     _errorMessage.value = "PDF to Images failed: ${e.message ?: "Unexpected processing error"}"
@@ -6717,6 +6928,18 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     fun convertPdfToExcel() {
         val item = _pdfToExcelItem.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                    )
+                }
+                return@launch
+            }
+
             try {
                 withContext(Dispatchers.Main) {
                     _pdfToExcelItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing conversion...")
@@ -6749,7 +6972,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                         outputExcelFile = resultFile
                     )
                 }
+            } catch (e: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
+                withContext(Dispatchers.Main) {
+                    _pdfToExcelItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Conversion cancelled."
+                    )
+                }
             } catch (e: Exception) {
+                RewardedAdManager.releaseReservation(reservationId)
                 Log.e("PdfToolViewModel", "PDF to Excel conversion failed", e)
                 withContext(Dispatchers.Main) {
                     _pdfToExcelItem.value = item.copy(
@@ -6814,13 +7047,20 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun convertPdfToSearchablePdf() {
-        if (!RewardedAdManager.hasValidCredits()) {
-            _errorMessage.value = "Your rewarded uses have been exhausted. Watch another advertisement to unlock 5 more tool uses."
-            return
-        }
-
         val item = _ocrPdfItem.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                    )
+                }
+                return@launch
+            }
+
             try {
                 withContext(Dispatchers.Main) {
                     _ocrPdfItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing OCR engine...")
@@ -6845,8 +7085,6 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                RewardedAdManager.consumeCredit()
-
                 withContext(Dispatchers.Main) {
                     _ocrPdfItem.value = _ocrPdfItem.value?.copy(
                         isConverting = false,
@@ -6856,7 +7094,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                         recognizedTextSummary = summary
                     )
                 }
+            } catch (e: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
+                withContext(Dispatchers.Main) {
+                    _ocrPdfItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "OCR conversion cancelled."
+                    )
+                }
             } catch (e: Exception) {
+                RewardedAdManager.releaseReservation(reservationId)
                 Log.e("PdfToolViewModel", "OCR conversion failed", e)
                 withContext(Dispatchers.Main) {
                     _ocrPdfItem.value = item.copy(
@@ -6913,13 +7161,20 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun convertPdfWithPageNumbers() {
-        if (!RewardedAdManager.hasValidCredits()) {
-            _errorMessage.value = "Your rewarded uses have been exhausted. Watch another advertisement to unlock 5 more tool uses."
-            return
-        }
-
         val item = _addPageNumbersItem.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            val reservationId = RewardedAdManager.reserveCredit()
+            if (reservationId == null) {
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Your rewarded uses have been exhausted. Watch an advertisement to unlock 5 more tool uses."
+                    )
+                }
+                return@launch
+            }
+
             try {
                 withContext(Dispatchers.Main) {
                     _addPageNumbersItem.value = item.copy(isConverting = true, progress = 0.05f, progressMessage = "Preparing page numbering...")
@@ -6943,8 +7198,6 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                RewardedAdManager.consumeCredit()
-
                 withContext(Dispatchers.Main) {
                     _addPageNumbersItem.value = _addPageNumbersItem.value?.copy(
                         isConverting = false,
@@ -6953,7 +7206,17 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                         outputPdfFile = resultFile
                     )
                 }
+            } catch (e: CancellationException) {
+                RewardedAdManager.releaseReservation(reservationId)
+                withContext(Dispatchers.Main) {
+                    _addPageNumbersItem.value = item.copy(
+                        isConverting = false,
+                        progress = 0f,
+                        progressMessage = "Page numbering cancelled."
+                    )
+                }
             } catch (e: Exception) {
+                RewardedAdManager.releaseReservation(reservationId)
                 Log.e("PdfToolViewModel", "Page numbering failed", e)
                 withContext(Dispatchers.Main) {
                     _addPageNumbersItem.value = item.copy(

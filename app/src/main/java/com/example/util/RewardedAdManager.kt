@@ -14,6 +14,9 @@ import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class RewardStatus(
@@ -103,7 +106,7 @@ object RewardedAdManager {
             val currentStatus = _rewardStatus.value
             val currentWatchCount = currentStatus.adWatchCount
             val newWatchCount = currentWatchCount + 1
-            val addedCredits = if (newWatchCount == 1) 5 else 10
+            val addedCredits = 5
             val existingValidCredits = if (currentStatus.isExpired) 0 else currentStatus.credits
             val totalCredits = existingValidCredits + addedCredits
             val expiryTime = System.currentTimeMillis() + (2.5 * 3600 * 1000).toLong()
@@ -121,6 +124,35 @@ object RewardedAdManager {
 
             rewardedAd = null
             loadAd(activity)
+        }
+    }
+
+    private val creditMutex = Mutex()
+
+    suspend fun reserveCredit(): String? {
+        return creditMutex.withLock {
+            val current = _rewardStatus.value
+            if (current.isExpired || current.credits <= 0) {
+                null
+            } else {
+                val reservationId = UUID.randomUUID().toString()
+                val newCredits = (current.credits - 1).coerceAtLeast(0)
+                val updated = current.copy(credits = newCredits)
+                _rewardStatus.value = updated
+                saveRewardToFirestore(updated)
+                reservationId
+            }
+        }
+    }
+
+    suspend fun releaseReservation(reservationId: String?) {
+        if (reservationId.isNullOrBlank()) return
+        creditMutex.withLock {
+            val current = _rewardStatus.value
+            val restoredCredits = current.credits + 1
+            val updated = current.copy(credits = restoredCredits)
+            _rewardStatus.value = updated
+            saveRewardToFirestore(updated)
         }
     }
 
