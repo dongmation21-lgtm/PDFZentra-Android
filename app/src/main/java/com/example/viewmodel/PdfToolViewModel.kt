@@ -615,9 +615,15 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         refreshRecentFiles()
-        FileUtils.cleanTempFiles(context)
-        ShareToToolManager.cleanExpiredStagedFiles(context)
-        SavedThumbnailManager.init(context)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                FileUtils.cleanTempFiles(context)
+                ShareToToolManager.cleanExpiredStagedFiles(context)
+                SavedThumbnailManager.init(context)
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Background initialization failed", e)
+            }
+        }
     }
 
     // Navigation
