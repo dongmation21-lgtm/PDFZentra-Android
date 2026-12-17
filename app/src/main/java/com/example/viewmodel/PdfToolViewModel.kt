@@ -147,7 +147,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
     private val context get() = getApplication<Application>()
 
-    private val _currentScreen = MutableStateFlow(Screen.SPLASH)
+    private val _currentScreen = MutableStateFlow(Screen.MAIN)
     val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
 
     private val _screenStack = mutableListOf<Screen>()
