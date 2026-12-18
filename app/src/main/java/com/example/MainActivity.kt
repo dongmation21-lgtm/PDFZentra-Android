@@ -83,21 +83,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        try {
-            val auth = com.google.firebase.Firebase.auth
-            if (auth.currentUser == null) {
-                auth.signInAnonymously()
-                    .addOnSuccessListener { result ->
-                        android.util.Log.d("MainActivity", "Anonymous authentication successful: ${result.user?.uid}")
-                    }
-                    .addOnFailureListener { exception ->
-                        android.util.Log.e("MainActivity", "Anonymous authentication failed: ${exception.localizedMessage}", exception)
-                    }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("MainActivity", "Error initiating anonymous authentication: ${e.localizedMessage}", e)
-        }
-
         // Start edge-to-edge in dark system-bar mode and hide status bar during splash so cold launch never flashes white or shows chrome
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -119,6 +104,24 @@ class MainActivity : ComponentActivity() {
             val currentTheme by viewModel.appTheme.collectAsState()
             val currentScreen by viewModel.currentScreen.collectAsState()
             val isSplash = currentScreen == Screen.SPLASH
+
+            // Trigger anonymous authentication asynchronously after the first Compose frame is rendered
+            LaunchedEffect(Unit) {
+                try {
+                    val auth = com.google.firebase.Firebase.auth
+                    if (auth.currentUser == null) {
+                        auth.signInAnonymously()
+                            .addOnSuccessListener { result ->
+                                android.util.Log.d("MainActivity", "Anonymous authentication successful: ${result.user?.uid}")
+                            }
+                            .addOnFailureListener { exception ->
+                                android.util.Log.e("MainActivity", "Anonymous authentication failed: ${exception.localizedMessage}", exception)
+                            }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("MainActivity", "Error initiating anonymous authentication: ${e.localizedMessage}", e)
+                }
+            }
 
             LaunchedEffect(isSplash, currentTheme) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -171,7 +174,7 @@ fun PdfToolApp(viewModel: PdfToolViewModel) {
     val errorMessage by viewModel.errorMessage.collectAsState()
     val avifDecodeError by viewModel.avifDecodeErrorPrompt.collectAsState()
 
-    BackHandler(enabled = currentScreen != Screen.MAIN && currentScreen != Screen.SPLASH) {
+    BackHandler(enabled = currentScreen != Screen.MAIN) {
         viewModel.navigateBack()
     }
 
@@ -179,28 +182,13 @@ fun PdfToolApp(viewModel: PdfToolViewModel) {
         AnimatedContent(
             targetState = currentScreen,
             transitionSpec = {
-                if (initialState == Screen.SPLASH && targetState == Screen.MAIN) {
-                    (fadeIn(animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)) +
-                        scaleIn(
-                            initialScale = 0.975f,
-                            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                        )) togetherWith
-                        (fadeOut(animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)) +
-                            scaleOut(
-                                targetScale = 1.04f,
-                                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
-                            ))
-                } else {
-                    fadeIn(animationSpec = tween(durationMillis = 220)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 180))
-                }
+                fadeIn(animationSpec = tween(durationMillis = 220)) togetherWith
+                    fadeOut(animationSpec = tween(durationMillis = 180))
             },
             label = "screen_transition"
         ) { screen ->
             when (screen) {
-                Screen.SPLASH -> SplashScreen(
-                    onFinished = { viewModel.finishSplash() }
-                )
+                Screen.SPLASH -> MainScreen(viewModel = viewModel)
                 Screen.MAIN -> MainScreen(viewModel = viewModel)
                 Screen.IMAGE_TO_PDF -> ImageToPdfScreen(viewModel = viewModel)
                 Screen.IMAGE_COMPRESSION -> ImageCompressionScreen(viewModel = viewModel)
