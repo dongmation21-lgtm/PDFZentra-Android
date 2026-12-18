@@ -240,7 +240,7 @@ fun ToolsDirectoryScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                items(filteredTools, key = { it.id }) { tool ->
+                items(filteredTools, key = { it.id }, contentType = { "tool_card" }) { tool ->
                     DirectoryToolCard(tool = tool)
                 }
             }

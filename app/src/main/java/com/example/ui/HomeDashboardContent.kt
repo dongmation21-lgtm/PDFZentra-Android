@@ -552,129 +552,131 @@ fun HomeDashboardContent(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Recommended featured tools in 2-column layout
-                val featuredTools = listOf(
-                    FeaturedToolItem(
-                        id = "image_to_pdf",
-                        title = "Image to PDF",
-                        subtitle = "Lossless original dimensions & zero border margins.",
-                        badge = "Featured",
-                        badgeColor = Color(0xFF10B981),
-                        icon = Icons.Default.Image,
-                        iconTint = Color(0xFF10B981),
-                        testTag = "home_feat_image_to_pdf",
-                        onClick = { viewModel.navigateTo(Screen.IMAGE_TO_PDF) }
-                    ),
-                    FeaturedToolItem(
-                        id = "image_compression",
-                        title = "Image Compress",
-                        subtitle = "Adjustable quality & streaming disk savings.",
-                        badge = "Batch",
-                        badgeColor = Color(0xFF6366F1),
-                        icon = Icons.Default.Compress,
-                        iconTint = Color(0xFF6366F1),
-                        testTag = "home_feat_image_compress",
-                        onClick = { viewModel.navigateTo(Screen.IMAGE_COMPRESSION) }
-                    ),
-                    FeaturedToolItem(
-                        id = "merge_pdf",
-                        title = "Merge PDF",
-                        subtitle = "Combine multi-gigabyte documents safely.",
-                        badge = "Multi-file",
-                        badgeColor = Color(0xFFEF4444),
-                        icon = Icons.AutoMirrored.Filled.CallMerge,
-                        iconTint = Color(0xFFEF4444),
-                        testTag = "home_feat_merge_pdf",
-                        onClick = { viewModel.navigateTo(Screen.MERGE_PDF) }
-                    ),
-                    FeaturedToolItem(
-                        id = "hyperlink_tool",
-                        title = "Hyperlink Tool",
-                        subtitle = "Embed interactive clickable links into pages.",
-                        badge = "Interactive",
-                        badgeColor = Color(0xFF0284C7),
-                        icon = Icons.Default.AddLink,
-                        iconTint = Color(0xFF0284C7),
-                        testTag = "home_feat_hyperlink",
-                        onClick = { viewModel.navigateTo(Screen.HYPERLINK_TOOL) }
-                    ),
-                    FeaturedToolItem(
-                        id = "doc_scanner",
-                        title = "Doc Scanner",
-                        subtitle = "Camera capture with 4-corner perspective warp.",
-                        badge = "Camera Warp",
-                        badgeColor = Color(0xFF14B8A6),
-                        icon = Icons.Default.DocumentScanner,
-                        iconTint = Color(0xFF14B8A6),
-                        testTag = "home_feat_doc_scanner",
-                        onClick = { viewModel.startDocumentScanner() }
-                    ),
-                    FeaturedToolItem(
-                        id = "word_converter",
-                        title = "PDF ↔ Word",
-                        subtitle = "Genuine editable DOCX conversion pipeline.",
-                        badge = "DOCX ↔ PDF",
-                        badgeColor = Color(0xFF3B82F6),
-                        icon = Icons.Default.SwapHoriz,
-                        iconTint = Color(0xFF3B82F6),
-                        testTag = "home_feat_word_converter",
-                        onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
-                    ),
-                    FeaturedToolItem(
-                        id = "pdf_to_excel",
-                        title = "PDF to Excel",
-                        subtitle = "Convert PDF tables and documents into genuine editable spreadsheets.",
-                        badge = "PDF to XLSX",
-                        badgeColor = Color(0xFF059669),
-                        icon = Icons.Default.TableChart,
-                        iconTint = Color(0xFF059669),
-                        testTag = "home_feat_pdf_to_excel",
-                        onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
-                    ),
-                    FeaturedToolItem(
-                        id = "ocr_pdf",
-                        title = "OCR PDF",
-                        subtitle = "Convert scanned PDFs into searchable documents.",
-                        badge = "Searchable",
-                        badgeColor = Color(0xFF7C3AED),
-                        icon = Icons.Default.DocumentScanner,
-                        iconTint = Color(0xFF7C3AED),
-                        testTag = "home_feat_ocr_pdf",
-                        onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
-                    ),
-                    FeaturedToolItem(
-                        id = "add_page_numbers",
-                        title = "Add Page Numbers",
-                        subtitle = "Insert professional headers or footers with customizable numbering.",
-                        badge = "Numbering",
-                        badgeColor = Color(0xFF2563EB),
-                        icon = Icons.Default.Edit,
-                        iconTint = Color(0xFF2563EB),
-                        testTag = "home_feat_add_page_numbers",
-                        onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
-                    ),
-                    FeaturedToolItem(
-                        id = "excel_to_pdf",
-                        title = "Excel to PDF",
-                        subtitle = "Convert spreadsheets (.xlsx, .xls, .csv) to vector PDF.",
-                        badge = "XLSX + CSV",
-                        badgeColor = Color(0xFF10B981),
-                        icon = Icons.Default.TableChart,
-                        iconTint = Color(0xFF10B981),
-                        testTag = "home_feat_excel_to_pdf",
-                        onClick = { viewModel.navigateTo(Screen.EXCEL_TO_PDF) }
-                    ),
-                    FeaturedToolItem(
-                        id = "pdf_to_images",
-                        title = "PDF to Images",
-                        subtitle = "Extract original images untouched or render full pages.",
-                        badge = "Extract + PNG",
-                        badgeColor = Color(0xFF06B6D4),
-                        icon = Icons.Default.PhotoLibrary,
-                        iconTint = Color(0xFF06B6D4),
-                        testTag = "home_feat_pdf_to_images",
-                        onClick = { viewModel.navigateTo(Screen.PDF_TO_IMAGES) }
+                val featuredTools = remember(viewModel) {
+                    listOf(
+                        FeaturedToolItem(
+                            id = "image_to_pdf",
+                            title = "Image to PDF",
+                            subtitle = "Lossless original dimensions & zero border margins.",
+                            badge = "Featured",
+                            badgeColor = Color(0xFF10B981),
+                            icon = Icons.Default.Image,
+                            iconTint = Color(0xFF10B981),
+                            testTag = "home_feat_image_to_pdf",
+                            onClick = { viewModel.navigateTo(Screen.IMAGE_TO_PDF) }
+                        ),
+                        FeaturedToolItem(
+                            id = "image_compression",
+                            title = "Image Compress",
+                            subtitle = "Adjustable quality & streaming disk savings.",
+                            badge = "Batch",
+                            badgeColor = Color(0xFF6366F1),
+                            icon = Icons.Default.Compress,
+                            iconTint = Color(0xFF6366F1),
+                            testTag = "home_feat_image_compress",
+                            onClick = { viewModel.navigateTo(Screen.IMAGE_COMPRESSION) }
+                        ),
+                        FeaturedToolItem(
+                            id = "merge_pdf",
+                            title = "Merge PDF",
+                            subtitle = "Combine multi-gigabyte documents safely.",
+                            badge = "Multi-file",
+                            badgeColor = Color(0xFFEF4444),
+                            icon = Icons.AutoMirrored.Filled.CallMerge,
+                            iconTint = Color(0xFFEF4444),
+                            testTag = "home_feat_merge_pdf",
+                            onClick = { viewModel.navigateTo(Screen.MERGE_PDF) }
+                        ),
+                        FeaturedToolItem(
+                            id = "hyperlink_tool",
+                            title = "Hyperlink Tool",
+                            subtitle = "Embed interactive clickable links into pages.",
+                            badge = "Interactive",
+                            badgeColor = Color(0xFF0284C7),
+                            icon = Icons.Default.AddLink,
+                            iconTint = Color(0xFF0284C7),
+                            testTag = "home_feat_hyperlink",
+                            onClick = { viewModel.navigateTo(Screen.HYPERLINK_TOOL) }
+                        ),
+                        FeaturedToolItem(
+                            id = "doc_scanner",
+                            title = "Doc Scanner",
+                            subtitle = "Camera capture with 4-corner perspective warp.",
+                            badge = "Camera Warp",
+                            badgeColor = Color(0xFF14B8A6),
+                            icon = Icons.Default.DocumentScanner,
+                            iconTint = Color(0xFF14B8A6),
+                            testTag = "home_feat_doc_scanner",
+                            onClick = { viewModel.startDocumentScanner() }
+                        ),
+                        FeaturedToolItem(
+                            id = "word_converter",
+                            title = "PDF ↔ Word",
+                            subtitle = "Genuine editable DOCX conversion pipeline.",
+                            badge = "DOCX ↔ PDF",
+                            badgeColor = Color(0xFF3B82F6),
+                            icon = Icons.Default.SwapHoriz,
+                            iconTint = Color(0xFF3B82F6),
+                            testTag = "home_feat_word_converter",
+                            onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
+                        ),
+                        FeaturedToolItem(
+                            id = "pdf_to_excel",
+                            title = "PDF to Excel",
+                            subtitle = "Convert PDF tables and documents into genuine editable spreadsheets.",
+                            badge = "PDF to XLSX",
+                            badgeColor = Color(0xFF059669),
+                            icon = Icons.Default.TableChart,
+                            iconTint = Color(0xFF059669),
+                            testTag = "home_feat_pdf_to_excel",
+                            onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
+                        ),
+                        FeaturedToolItem(
+                            id = "ocr_pdf",
+                            title = "OCR PDF",
+                            subtitle = "Convert scanned PDFs into searchable documents.",
+                            badge = "Searchable",
+                            badgeColor = Color(0xFF7C3AED),
+                            icon = Icons.Default.DocumentScanner,
+                            iconTint = Color(0xFF7C3AED),
+                            testTag = "home_feat_ocr_pdf",
+                            onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
+                        ),
+                        FeaturedToolItem(
+                            id = "add_page_numbers",
+                            title = "Add Page Numbers",
+                            subtitle = "Insert professional headers or footers with customizable numbering.",
+                            badge = "Numbering",
+                            badgeColor = Color(0xFF2563EB),
+                            icon = Icons.Default.Edit,
+                            iconTint = Color(0xFF2563EB),
+                            testTag = "home_feat_add_page_numbers",
+                            onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
+                        ),
+                        FeaturedToolItem(
+                            id = "excel_to_pdf",
+                            title = "Excel to PDF",
+                            subtitle = "Convert spreadsheets (.xlsx, .xls, .csv) to vector PDF.",
+                            badge = "XLSX + CSV",
+                            badgeColor = Color(0xFF10B981),
+                            icon = Icons.Default.TableChart,
+                            iconTint = Color(0xFF10B981),
+                            testTag = "home_feat_excel_to_pdf",
+                            onClick = { viewModel.navigateTo(Screen.EXCEL_TO_PDF) }
+                        ),
+                        FeaturedToolItem(
+                            id = "pdf_to_images",
+                            title = "PDF to Images",
+                            subtitle = "Extract original images untouched or render full pages.",
+                            badge = "Extract + PNG",
+                            badgeColor = Color(0xFF06B6D4),
+                            icon = Icons.Default.PhotoLibrary,
+                            iconTint = Color(0xFF06B6D4),
+                            testTag = "home_feat_pdf_to_images",
+                            onClick = { viewModel.navigateTo(Screen.PDF_TO_IMAGES) }
+                        )
                     )
-                )
+                }
 
                 // 2-column grid pairs
                 val rows = featuredTools.chunked(2)
