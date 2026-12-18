@@ -6,7 +6,7 @@
         <item name="android:statusBarColor">@color/splash_navy_bg</item>
         <item name="android:navigationBarColor">@color/splash_navy_bg</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowSplashScreenBackground">@color/splash_navy_bg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FF030A1C</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     </style>
 </resources>
