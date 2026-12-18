@@ -218,35 +218,29 @@ fun MainScreen(viewModel: PdfToolViewModel) {
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            Crossfade(
-                targetState = selectedTabIndex,
-                modifier = Modifier.fillMaxSize(),
-                label = "bottom_nav_tab_crossfade"
-            ) { tabIndex ->
-                when (tabIndex) {
-                    0 -> HomeDashboardContent(
-                        viewModel = viewModel,
-                        recentFiles = recentFiles,
-                        onNavigateToRecent = { selectedTabIndex = 1 },
-                        onNavigateToTools = { selectedTabIndex = 2 },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    1 -> RecentFilesScreen(
-                        viewModel = viewModel,
-                        recentFiles = recentFiles,
-                        onExploreTools = { selectedTabIndex = 2 },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    2 -> ToolsDirectoryScreen(
-                        viewModel = viewModel,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    3 -> SettingsScreen(
-                        viewModel = viewModel,
-                        recentFilesCount = recentFiles.size,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            when (selectedTabIndex) {
+                0 -> HomeDashboardContent(
+                    viewModel = viewModel,
+                    recentFiles = recentFiles,
+                    onNavigateToRecent = { selectedTabIndex = 1 },
+                    onNavigateToTools = { selectedTabIndex = 2 },
+                    modifier = Modifier.fillMaxSize()
+                )
+                1 -> RecentFilesScreen(
+                    viewModel = viewModel,
+                    recentFiles = recentFiles,
+                    onExploreTools = { selectedTabIndex = 2 },
+                    modifier = Modifier.fillMaxSize()
+                )
+                2 -> ToolsDirectoryScreen(
+                    viewModel = viewModel,
+                    modifier = Modifier.fillMaxSize()
+                )
+                3 -> SettingsScreen(
+                    viewModel = viewModel,
+                    recentFilesCount = recentFiles.size,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
