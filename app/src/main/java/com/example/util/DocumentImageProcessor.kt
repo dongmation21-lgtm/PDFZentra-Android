@@ -289,6 +289,7 @@ object DocumentImageProcessor {
         isCancelled: () -> Boolean = { false }
     ): PdfExportOutcome {
         require(pages.isNotEmpty()) { "Cannot export an empty scanned page list." }
+        com.example.PdfApplication.ensurePdfBoxInitialized(context)
 
         val tempDir = File(context.cacheDir, "pdfbox_scan_${System.currentTimeMillis()}").apply { mkdirs() }
         var ocrAppliedCount = 0

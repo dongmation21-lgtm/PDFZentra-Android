@@ -5,14 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
-import java.io.File
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -31,13 +29,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
+private val FastThumbnailShape = RoundedCornerShape(8.dp)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 object ThumbnailManager {
+    private const val MAX_FILE_THUMBNAIL_PX = 320
     private val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024).toInt()
     private val cacheSizeKb = (maxMemoryKb / 8).coerceIn(16384, 24576)
 
@@ -47,10 +52,36 @@ object ThumbnailManager {
         }
     }
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val fileThumbnailDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val scope = CoroutineScope(fileThumbnailDispatcher + SupervisorJob())
+
+    private fun fileCacheKey(path: String, lastModified: Long): String = "file_${path}_$lastModified"
 
     fun getFromCache(uri: Uri): Bitmap? {
-        return cache.get(uri.toString())
+        val cached = cache.get(uri.toString())
+        return if (cached != null && !cached.isRecycled) cached else null
+    }
+
+    fun getCachedThumbnailForFile(path: String, lastModified: Long): Bitmap? {
+        if (lastModified <= 0L) return null
+        val cached = cache.get(fileCacheKey(path, lastModified))
+        return if (cached != null && !cached.isRecycled) cached else null
+    }
+
+    suspend fun loadThumbnailSuspend(context: Context, uri: Uri): Bitmap? {
+        val key = uri.toString()
+        val cached = cache.get(key)
+        if (cached != null && !cached.isRecycled) {
+            return cached
+        }
+        val appContext = context.applicationContext ?: context
+        return withContext(fileThumbnailDispatcher) {
+            val bitmap = decodeThumbnailDirect(appContext, uri, 200, 200)
+            if (bitmap != null && !bitmap.isRecycled) {
+                cache.put(key, bitmap)
+            }
+            bitmap
+        }
     }
 
     fun loadThumbnail(context: Context, uri: Uri, onLoaded: (Bitmap?) -> Unit) {
@@ -61,15 +92,32 @@ object ThumbnailManager {
             return
         }
 
+        val appContext = context.applicationContext ?: context
         scope.launch {
-            val bitmap = decodeThumbnailDirect(context, uri, 200, 200)
-            if (bitmap != null) {
+            val bitmap = decodeThumbnailDirect(appContext, uri, 200, 200)
+            if (bitmap != null && !bitmap.isRecycled) {
                 cache.put(key, bitmap)
             }
             withContext(Dispatchers.Main) {
                 onLoaded(bitmap)
             }
         }
+    }
+
+    private fun decodeSampledBitmapFile(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val srcWidth = bounds.outWidth
+        val srcHeight = bounds.outHeight
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            return BitmapFactory.decodeFile(path)
+        }
+        var sampleSize = 1
+        while ((srcWidth / (sampleSize * 2)) >= reqWidth && (srcHeight / (sampleSize * 2)) >= reqHeight) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeFile(path, decodeOpts)
     }
 
     private fun decodeThumbnailDirect(context: Context, uri: Uri, targetW: Int, targetH: Int): Bitmap? {
@@ -108,37 +156,44 @@ object ThumbnailManager {
                 return sampled
             }
             null
-        } catch (e: Exception) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
             null
-        } catch (e: OutOfMemoryError) {
+        } catch (_: OutOfMemoryError) {
             cache.evictAll()
-            System.gc()
             null
         }
     }
 
-    suspend fun loadThumbnailForFile(context: Context, file: File): Bitmap? = withContext(Dispatchers.IO) {
-        val key = "file_${file.absolutePath}_${file.lastModified()}"
-        val cached = cache.get(key)
-        if (cached != null && !cached.isRecycled) return@withContext cached
+    suspend fun loadThumbnailForFile(context: Context, file: File): Bitmap? {
+        val appContext = context.applicationContext ?: context
+        return withContext(fileThumbnailDispatcher) {
+            val key = fileCacheKey(file.absolutePath, file.lastModified())
+            val cached = cache.get(key)
+            if (cached != null && !cached.isRecycled) return@withContext cached
 
-        try {
-            val companion = SavedThumbnailManager.getAssociatedThumbnail(context, file)
-            val bitmap = if (companion != null && companion.exists()) {
-                BitmapFactory.decodeFile(companion.absolutePath)
-            } else if (file.name.endsWith(".pdf", ignoreCase = true)) {
-                PdfUtils.renderPdfPageToBitmap(context, Uri.fromFile(file), pageIndex = 0, password = null, targetWidth = 200)
-            } else {
+            try {
+                val companion = SavedThumbnailManager.getAssociatedThumbnail(appContext, file)
+                val bitmap = if (companion != null && companion.exists()) {
+                    decodeSampledBitmapFile(companion.absolutePath, MAX_FILE_THUMBNAIL_PX, MAX_FILE_THUMBNAIL_PX)
+                } else if (file.name.endsWith(".pdf", ignoreCase = true)) {
+                    PdfUtils.renderPdfPageToBitmap(appContext, Uri.fromFile(file), pageIndex = 0, password = null, targetWidth = 200)
+                } else {
+                    null
+                }
+                if (bitmap != null && !bitmap.isRecycled) {
+                    cache.put(key, bitmap)
+                }
+                bitmap
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: OutOfMemoryError) {
+                cache.evictAll()
+                null
+            } catch (_: Throwable) {
                 null
             }
-            if (bitmap != null) {
-                cache.put(key, bitmap)
-            }
-            bitmap
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -155,29 +210,29 @@ fun FastThumbnail(
     size: Dp = 64.dp
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     var bitmap by remember(uri) { mutableStateOf(ThumbnailManager.getFromCache(uri)) }
     var isLoading by remember(uri) { mutableStateOf(bitmap == null) }
 
     LaunchedEffect(uri) {
         if (bitmap == null) {
-            ThumbnailManager.loadThumbnail(context, uri) { bm ->
-                bitmap = bm
-                isLoading = false
-            }
+            bitmap = ThumbnailManager.loadThumbnailSuspend(appContext, uri)
+            isLoading = false
         }
     }
 
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(FastThumbnailShape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
         val bm = bitmap
         if (bm != null && !bm.isRecycled) {
+            val imageBitmap = remember(bm) { bm.asImageBitmap() }
             Image(
-                bitmap = bm.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = contentDescription,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop

@@ -14,8 +14,8 @@ android {
         applicationId = "com.aistudio.pdftool.uxrflq"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "2.4.0"
+        versionCode = 15
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -102,22 +102,24 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.room.ktx)
-    implementation(libs.androidx.room.runtime)
+    // Unused template dependencies commented out in 2.5.0 to cut DEX size, APK size,
+    // and startup Firebase ComponentRegistrar / Room service discovery (verified zero usages in app/src).
+    // implementation(libs.androidx.room.ktx)
+    // implementation(libs.androidx.room.runtime)
 
-    implementation(libs.firebase.ai)
+    // implementation(libs.firebase.ai)
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
-    implementation(libs.firebase.appcheck.debug)
-    implementation(libs.firebase.appcheck.recaptcha)
+    // implementation(libs.firebase.appcheck.debug)
+    // implementation(libs.firebase.appcheck.recaptcha)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
 
-    implementation(libs.logging.interceptor)
-    implementation(libs.moshi.kotlin)
-    implementation(libs.okhttp)
-    implementation(libs.retrofit)
+    // implementation(libs.logging.interceptor)
+    // implementation(libs.moshi.kotlin)
+    // implementation(libs.okhttp)
+    // implementation(libs.retrofit)
 
     // PDFBox Android for robust PDF rendering and processing
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
@@ -147,6 +149,6 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    ksp(libs.androidx.room.compiler)
-    ksp(libs.moshi.kotlin.codegen)
+    // ksp(libs.androidx.room.compiler)
+    // ksp(libs.moshi.kotlin.codegen)
 }

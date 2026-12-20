@@ -16,10 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,8 +43,6 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Transform
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,15 +50,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,6 +73,14 @@ import com.example.model.Screen
 import com.example.ui.theme.appTokens
 import com.example.viewmodel.PdfToolViewModel
 
+const val TOTAL_PDF_TOOLS_COUNT = 20
+
+private val ToolSearchShape = RoundedCornerShape(14.dp)
+private val ToolCardShape = RoundedCornerShape(16.dp)
+private val ToolIconShape = RoundedCornerShape(12.dp)
+private val ToolBadgeShape = RoundedCornerShape(6.dp)
+private val ToolsGridContentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+
 enum class ToolsCategory(val label: String) {
     ALL("All"),
     CONVERT("Convert & Scan"),
@@ -80,44 +89,74 @@ enum class ToolsCategory(val label: String) {
     PROTECT("Protect & Security")
 }
 
+@Immutable
 data class ToolDefinition(
     val id: String,
     val title: String,
     val subtitle: String,
     val badge: String,
     val badgeColor: Color,
+    val badgeBgColor: Color,
+    val badgeBorderColor: Color,
     val icon: ImageVector,
     val iconTint: Color,
+    val iconBgColor: Color,
+    val iconBorderColor: Color,
     val category: ToolsCategory,
     val testTag: String,
-    val onClick: () -> Unit
+    val targetScreen: Screen,
+    val isScanner: Boolean = false
 )
 
 @Composable
 fun ToolsDirectoryScreen(
     viewModel: PdfToolViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     val tokens = MaterialTheme.appTokens
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(ToolsCategory.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(ToolsCategory.ALL) }
 
-    val configuration = LocalConfiguration.current
-    val gridColumns = if (configuration.screenWidthDp >= 840) 3 else 2
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val gridCells = remember(screenWidthDp) {
+        GridCells.Fixed(if (screenWidthDp >= 840) 3 else 2)
+    }
 
-    val allTools = remember(viewModel) {
-        getAllToolDefinitions(viewModel)
+    val allTools = remember { getAllToolDefinitions() }
+    val onToolClick = remember(viewModel) {
+        { tool: ToolDefinition ->
+            if (tool.isScanner) {
+                viewModel.startDocumentScanner()
+            } else {
+                viewModel.navigateTo(tool.targetScreen)
+            }
+        }
     }
 
     val filteredTools = remember(searchQuery, selectedCategory, allTools) {
-        allTools.filter { tool ->
-            val matchesQuery = searchQuery.isBlank() ||
-                    tool.title.contains(searchQuery.trim(), ignoreCase = true) ||
-                    tool.subtitle.contains(searchQuery.trim(), ignoreCase = true)
-            val matchesCat = selectedCategory == ToolsCategory.ALL || tool.category == selectedCategory
-            matchesQuery && matchesCat
+        val trimmedQuery = searchQuery.trim()
+        if (trimmedQuery.isEmpty() && selectedCategory == ToolsCategory.ALL) {
+            allTools
+        } else {
+            allTools.filter { tool ->
+                val matchesCat = selectedCategory == ToolsCategory.ALL || tool.category == selectedCategory
+                val matchesQuery = trimmedQuery.isEmpty() ||
+                    tool.title.contains(trimmedQuery, ignoreCase = true) ||
+                    tool.subtitle.contains(trimmedQuery, ignoreCase = true)
+                matchesCat && matchesQuery
+            }
         }
     }
+
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = tokens.primary,
+        selectedLabelColor = tokens.onPrimary,
+        containerColor = tokens.cardBackground,
+        labelColor = tokens.textSecondary
+    )
+    val selectedChipBorder = remember(tokens.secondary) { BorderStroke(1.dp, tokens.secondary) }
+    val unselectedChipBorder = remember(tokens.border) { BorderStroke(1.dp, tokens.border) }
 
     Column(
         modifier = modifier.fillMaxSize()
@@ -158,7 +197,7 @@ fun ToolsDirectoryScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = ToolSearchShape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = tokens.cardBackground,
                 unfocusedContainerColor = tokens.cardBackground,
@@ -181,32 +220,28 @@ fun ToolsDirectoryScreen(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolsCategory.values().forEach { category ->
+            ToolsCategory.entries.forEach { category ->
+                val isSelected = selectedCategory == category
                 val labelText = if (category == ToolsCategory.ALL) "All (${allTools.size})" else category.label
                 FilterChip(
-                    selected = selectedCategory == category,
+                    selected = isSelected,
                     onClick = { selectedCategory = category },
                     label = {
                         Text(
                             text = labelText,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selectedCategory == category) FontWeight.Bold else FontWeight.Normal
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                         )
                     },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = tokens.primary,
-                        selectedLabelColor = tokens.onPrimary,
-                        containerColor = tokens.cardBackground,
-                        labelColor = tokens.textSecondary
-                    ),
-                    border = BorderStroke(1.dp, if (selectedCategory == category) tokens.secondary else tokens.border)
+                    colors = chipColors,
+                    border = if (isSelected) selectedChipBorder else unselectedChipBorder
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Tools 2-Column Grid
+        // Tools Grid
         if (filteredTools.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -232,8 +267,9 @@ fun ToolsDirectoryScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                columns = gridCells,
+                state = gridState,
+                contentPadding = ToolsGridContentPadding,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -241,7 +277,10 @@ fun ToolsDirectoryScreen(
                     .weight(1f)
             ) {
                 items(filteredTools, key = { it.id }, contentType = { "tool_card" }) { tool ->
-                    DirectoryToolCard(tool = tool)
+                    DirectoryToolCard(
+                        tool = tool,
+                        onToolClick = onToolClick
+                    )
                 }
             }
         }
@@ -251,83 +290,114 @@ fun ToolsDirectoryScreen(
 @Composable
 private fun DirectoryToolCard(
     tool: ToolDefinition,
+    onToolClick: (ToolDefinition) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = MaterialTheme.appTokens
+    val handleClick = remember(tool.id, onToolClick) { { onToolClick(tool) } }
 
-    Card(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = tool.onClick)
-            .testTag(tool.testTag),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = tokens.cardBackground),
-        border = BorderStroke(1.dp, tokens.border)
+            .clip(ToolCardShape)
+            .background(tokens.cardBackground)
+            .border(1.dp, tokens.border, ToolCardShape)
+            .clickable(onClick = handleClick)
+            .testTag(tool.testTag)
+            .padding(14.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(tool.iconBgColor, ToolIconShape)
+                    .border(1.dp, tool.iconBorderColor, ToolIconShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(tool.iconTint.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                        .border(1.dp, tool.iconTint.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = tool.icon,
-                        contentDescription = null,
-                        tint = tool.iconTint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                Surface(
-                    color = tool.badgeColor.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, tool.badgeColor.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = tool.badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = tool.badgeColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                Icon(
+                    imageVector = tool.icon,
+                    contentDescription = null,
+                    tint = tool.iconTint,
+                    modifier = Modifier.size(24.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = tool.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = tool.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Box(
+                modifier = Modifier
+                    .background(tool.badgeBgColor, ToolBadgeShape)
+                    .border(1.dp, tool.badgeBorderColor, ToolBadgeShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = tool.badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tool.badgeColor
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = tool.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = tool.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textSecondary,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
-fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
-    return listOf(
-        ToolDefinition(
+private fun toolDef(
+    id: String,
+    title: String,
+    subtitle: String,
+    badge: String,
+    badgeColor: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    category: ToolsCategory,
+    testTag: String,
+    targetScreen: Screen,
+    isScanner: Boolean = false
+): ToolDefinition = ToolDefinition(
+    id = id,
+    title = title,
+    subtitle = subtitle,
+    badge = badge,
+    badgeColor = badgeColor,
+    badgeBgColor = badgeColor.copy(alpha = 0.15f),
+    badgeBorderColor = badgeColor.copy(alpha = 0.35f),
+    icon = icon,
+    iconTint = iconTint,
+    iconBgColor = iconTint.copy(alpha = 0.15f),
+    iconBorderColor = iconTint.copy(alpha = 0.35f),
+    category = category,
+    testTag = testTag,
+    targetScreen = targetScreen,
+    isScanner = isScanner
+)
+
+private val cachedToolDefinitions: List<ToolDefinition> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    listOf(
+        toolDef(
             id = "image_to_pdf",
             title = "Image to PDF",
             subtitle = "Batch convert photos into PDF with 100% original dimensions, zero borders & lossless quality.",
@@ -337,9 +407,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF10B981),
             category = ToolsCategory.CONVERT,
             testTag = "nav_image_to_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.IMAGE_TO_PDF) }
+            targetScreen = Screen.IMAGE_TO_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "avif_to_pdf",
             title = "AVIF to PDF",
             subtitle = "Convert up to 700 AVIF images into high-quality PDFs with streaming memory efficiency.",
@@ -349,9 +419,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFFD97706),
             category = ToolsCategory.CONVERT,
             testTag = "nav_avif_to_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.AVIF_TO_PDF) }
+            targetScreen = Screen.AVIF_TO_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "image_converter",
             title = "Image Converter",
             subtitle = "Batch convert up to 1,000 JPG, PNG, WebP & AVIF images into a verified ZIP archive.",
@@ -361,9 +431,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFFF59E0B),
             category = ToolsCategory.CONVERT,
             testTag = "nav_image_converter_button",
-            onClick = { viewModel.navigateTo(Screen.IMAGE_CONVERTER) }
+            targetScreen = Screen.IMAGE_CONVERTER
         ),
-        ToolDefinition(
+        toolDef(
             id = "doc_scanner",
             title = "Doc Scanner",
             subtitle = "Scan physical papers with camera edge detection, 4-corner perspective warp & filters.",
@@ -373,9 +443,10 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF14B8A6),
             category = ToolsCategory.CONVERT,
             testTag = "nav_document_scanner_button",
-            onClick = { viewModel.startDocumentScanner() }
+            targetScreen = Screen.DOCUMENT_SCANNER_CAMERA,
+            isScanner = true
         ),
-        ToolDefinition(
+        toolDef(
             id = "word_converter",
             title = "PDF ↔ Word",
             subtitle = "Bi-directional document converter: PDF to editable DOCX and DOCX to PDF.",
@@ -385,9 +456,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF3B82F6),
             category = ToolsCategory.CONVERT,
             testTag = "nav_word_converter_button",
-            onClick = { viewModel.navigateTo(Screen.WORD_CONVERTER) }
+            targetScreen = Screen.WORD_CONVERTER
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_to_excel",
             title = "PDF to Excel",
             subtitle = "Convert PDF tables and text into genuine editable Microsoft Excel (.xlsx) workbooks.",
@@ -397,9 +468,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF059669),
             category = ToolsCategory.CONVERT,
             testTag = "nav_pdf_to_excel_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_TO_EXCEL) }
+            targetScreen = Screen.PDF_TO_EXCEL
         ),
-        ToolDefinition(
+        toolDef(
             id = "ocr_pdf",
             title = "OCR PDF",
             subtitle = "Recognize printed text in scanned PDFs and add an invisible text layer for search and selection.",
@@ -409,9 +480,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF7C3AED),
             category = ToolsCategory.CONVERT,
             testTag = "nav_ocr_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.OCR_PDF) }
+            targetScreen = Screen.OCR_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "add_page_numbers",
             title = "Add Page Numbers",
             subtitle = "Insert professional headers and footers with customizable page numbers, ranges, and formats.",
@@ -421,9 +492,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF2563EB),
             category = ToolsCategory.EDIT,
             testTag = "nav_add_page_numbers_button",
-            onClick = { viewModel.navigateTo(Screen.ADD_PAGE_NUMBERS) }
+            targetScreen = Screen.ADD_PAGE_NUMBERS
         ),
-        ToolDefinition(
+        toolDef(
             id = "excel_to_pdf",
             title = "Excel to PDF",
             subtitle = "Convert Excel spreadsheets (.xlsx, .xls, .csv) into clean vector PDF documents.",
@@ -433,9 +504,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF10B981),
             category = ToolsCategory.CONVERT,
             testTag = "nav_excel_to_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.EXCEL_TO_PDF) }
+            targetScreen = Screen.EXCEL_TO_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_to_images",
             title = "PDF to Images",
             subtitle = "Extract original embedded images untouched or render full PDF pages to PNG/JPG.",
@@ -445,9 +516,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF06B6D4),
             category = ToolsCategory.CONVERT,
             testTag = "nav_pdf_to_images_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_TO_IMAGES) }
+            targetScreen = Screen.PDF_TO_IMAGES
         ),
-        ToolDefinition(
+        toolDef(
             id = "hyperlink_tool",
             title = "Hyperlink Tool",
             subtitle = "Open any PDF and attach clickable URL links with interactive draggable bounds.",
@@ -457,9 +528,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF0284C7),
             category = ToolsCategory.EDIT,
             testTag = "nav_hyperlink_creator_button",
-            onClick = { viewModel.navigateTo(Screen.HYPERLINK_TOOL) }
+            targetScreen = Screen.HYPERLINK_TOOL
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_editor",
             title = "PDF Editor",
             subtitle = "Annotate documents: add text, photos, freehand drawing, highlights, shapes and whiteout.",
@@ -469,9 +540,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF06B6D4),
             category = ToolsCategory.EDIT,
             testTag = "nav_pdf_editor_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_EDITOR) }
+            targetScreen = Screen.PDF_EDITOR
         ),
-        ToolDefinition(
+        toolDef(
             id = "watermark_pdf",
             title = "Watermark PDF",
             subtitle = "Stamp text or logo image watermarks with precise opacity, rotation, layers and ranges.",
@@ -481,9 +552,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF0D9488),
             category = ToolsCategory.EDIT,
             testTag = "nav_watermark_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.WATERMARK_PDF) }
+            targetScreen = Screen.WATERMARK_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_organize",
             title = "PDF Organize",
             subtitle = "Rearrange, rotate 90° increments, delete unwanted pages or extract selected pages.",
@@ -493,9 +564,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF6366F1),
             category = ToolsCategory.EDIT,
             testTag = "nav_pdf_organize_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_ORGANIZE) }
+            targetScreen = Screen.PDF_ORGANIZE
         ),
-        ToolDefinition(
+        toolDef(
             id = "image_compression",
             title = "Image Compress",
             subtitle = "Batch compress images with streaming memory savings and adjustable quality sliders.",
@@ -505,9 +576,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF6366F1),
             category = ToolsCategory.COMPRESS,
             testTag = "nav_image_compression_button",
-            onClick = { viewModel.navigateTo(Screen.IMAGE_COMPRESSION) }
+            targetScreen = Screen.IMAGE_COMPRESSION
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_compression",
             title = "PDF Compress",
             subtitle = "Smart shrink PDF file size with 3 presets while preserving hyperlinks and readability.",
@@ -517,9 +588,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF8B5CF6),
             category = ToolsCategory.COMPRESS,
             testTag = "nav_pdf_compression_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_COMPRESSION) }
+            targetScreen = Screen.PDF_COMPRESSION
         ),
-        ToolDefinition(
+        toolDef(
             id = "merge_pdf",
             title = "Merge PDF",
             subtitle = "Combine multiple PDFs into one document. Reorder pages preserving text and vector links.",
@@ -529,9 +600,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFFEF4444),
             category = ToolsCategory.PROTECT,
             testTag = "nav_merge_pdf_button",
-            onClick = { viewModel.navigateTo(Screen.MERGE_PDF) }
+            targetScreen = Screen.MERGE_PDF
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_protect",
             title = "PDF Protect",
             subtitle = "Lock sensitive PDFs with genuine AES-256 standard encryption & opening passwords.",
@@ -541,9 +612,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFF10B981),
             category = ToolsCategory.PROTECT,
             testTag = "nav_pdf_protect_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_PROTECT) }
+            targetScreen = Screen.PDF_PROTECT
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_unlock",
             title = "PDF Unlock",
             subtitle = "Authenticate with owner password to permanently remove restrictions and password locks.",
@@ -553,9 +624,9 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFFF59E0B),
             category = ToolsCategory.PROTECT,
             testTag = "nav_pdf_unlock_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_UNLOCK) }
+            targetScreen = Screen.PDF_UNLOCK
         ),
-        ToolDefinition(
+        toolDef(
             id = "pdf_sign",
             title = "PDF Sign",
             subtitle = "Draw, type calligraphic signatures or stamp transparent PNG seals onto pages.",
@@ -565,7 +636,12 @@ fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> {
             iconTint = Color(0xFFF43F5E),
             category = ToolsCategory.PROTECT,
             testTag = "nav_pdf_sign_button",
-            onClick = { viewModel.navigateTo(Screen.PDF_SIGN) }
+            targetScreen = Screen.PDF_SIGN
         )
     )
 }
+
+fun getAllToolDefinitions(): List<ToolDefinition> = cachedToolDefinitions
+
+@Suppress("UNUSED_PARAMETER")
+fun getAllToolDefinitions(viewModel: PdfToolViewModel): List<ToolDefinition> = cachedToolDefinitions

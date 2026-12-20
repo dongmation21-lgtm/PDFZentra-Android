@@ -16,6 +16,12 @@ import java.text.DecimalFormat
 
 object FileUtils {
 
+    private val SIZE_UNITS = arrayOf("B", "KB", "MB", "GB")
+    private val LOG10_1024 = kotlin.math.log10(1024.0)
+    private val FILE_SIZE_FORMATTER = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.#")
+    }
+
     data class FileMeta(
         val name: String,
         val sizeBytes: Long,
@@ -76,10 +82,12 @@ object FileUtils {
 
     fun formatFileSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB")
-        val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
+        val digitGroups = (kotlin.math.log10(bytes.toDouble()) / LOG10_1024)
+            .toInt()
+            .coerceIn(0, SIZE_UNITS.lastIndex)
         val value = bytes / Math.pow(1024.0, digitGroups.toDouble())
-        return "${DecimalFormat("#,##0.#").format(value)} ${units[digitGroups]}"
+        val formatter = FILE_SIZE_FORMATTER.get() ?: DecimalFormat("#,##0.#")
+        return "${formatter.format(value)} ${SIZE_UNITS[digitGroups]}"
     }
 
     fun createTempFile(context: Context, prefix: String, extension: String): File {

@@ -9,7 +9,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.PdfApplication
 import com.example.model.AppTheme
+import com.example.model.RecentFileMeta
 import com.example.model.BulkDeleteResult
 import com.example.model.ClickableImageItem
 import com.example.model.CompletionDialogButtonStyle
@@ -142,6 +144,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PdfToolViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -164,6 +167,9 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
 
     private val _recentFiles = MutableStateFlow<List<File>>(emptyList())
     val recentFiles: StateFlow<List<File>> = _recentFiles.asStateFlow()
+
+    private val _recentFileMetadata = MutableStateFlow<Map<String, RecentFileMeta>>(emptyMap())
+    val recentFileMetadata: StateFlow<Map<String, RecentFileMeta>> = _recentFileMetadata.asStateFlow()
 
     private val _isDeletingRecentFiles = MutableStateFlow(false)
     val isDeletingRecentFiles: StateFlow<Boolean> = _isDeletingRecentFiles.asStateFlow()
@@ -555,8 +561,12 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     private val completionDialogPrefs by lazy {
         context.getSharedPreferences("pdf_tool_completion_dialog_prefs", Context.MODE_PRIVATE)
     }
-    private val _completionDialogConfig = MutableStateFlow(loadSavedCompletionDialogConfig())
-    val completionDialogConfig: StateFlow<CompletionDialogConfig> = _completionDialogConfig.asStateFlow()
+    private val _completionDialogConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MutableStateFlow(loadSavedCompletionDialogConfig())
+    }
+    val completionDialogConfig: StateFlow<CompletionDialogConfig> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        _completionDialogConfig.asStateFlow()
+    }
 
     private fun loadSavedCompletionDialogConfig(): CompletionDialogConfig {
         val defaults = CompletionDialogConfig()
@@ -613,21 +623,46 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
             .apply()
     }
 
+    private val firstFrameTasksStarted = AtomicBoolean(false)
+
     init {
         refreshRecentFiles()
+    }
+
+    /**
+     * Runs deferred startup initialization off the main thread once the first Compose frame
+     * is rendered so cold launch reaches the usable Home screen without competing I/O or SDK work.
+     */
+    fun onFirstFrameRendered() {
+        if (!firstFrameTasksStarted.compareAndSet(false, true)) return
+        val appContext = context
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                FileUtils.cleanTempFiles(context)
-                ShareToToolManager.cleanExpiredStagedFiles(context)
-                SavedThumbnailManager.init(context)
+                // Warm completion dialog preferences off the main thread before Settings/ResultDialog needs them.
+                _completionDialogConfig.value
+                SavedThumbnailManager.init(appContext)
+                PdfApplication.ensurePdfBoxInitialized(appContext)
+                FileUtils.cleanTempFiles(appContext)
+                ShareToToolManager.cleanExpiredStagedFiles(appContext)
             } catch (e: Exception) {
                 Log.e("PdfToolViewModel", "Background initialization failed", e)
+            }
+            RewardedAdManager.ensureSignedInAndSync(appContext)
+            RewardedAdManager.ensureAdsInitializedAndLoad(appContext)
+        }
+    }
+
+    private fun prewarmPdfBoxForScreen(screen: Screen) {
+        if (screen != Screen.MAIN && screen != Screen.SPLASH) {
+            viewModelScope.launch(Dispatchers.IO) {
+                PdfApplication.ensurePdfBoxInitialized(context)
             }
         }
     }
 
     // Navigation
     fun navigateTo(screen: Screen) {
+        prewarmPdfBoxForScreen(screen)
         if (_currentScreen.value != screen) {
             if (_currentScreen.value != Screen.SPLASH) {
                 _screenStack.add(_currentScreen.value)
@@ -637,6 +672,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun navigateReplacingSharePicker(targetScreen: Screen) {
+        prewarmPdfBoxForScreen(targetScreen)
         _screenStack.removeAll { it == Screen.SHARE_TO_TOOL }
         if (_currentScreen.value != Screen.SHARE_TO_TOOL && _currentScreen.value != Screen.SPLASH && _currentScreen.value != targetScreen) {
             _screenStack.add(_currentScreen.value)
@@ -687,20 +723,55 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         _errorMessage.value = "Operation was cancelled."
     }
 
-    private fun scanRecentFilesFromDisk(): List<File> {
+    private fun scanRecentFilesWithMetadata(): Pair<List<File>, Map<String, RecentFileMeta>> {
         val dir = FileUtils.createOutputDir(context)
-        return dir.listFiles { f ->
+        val rawFiles = dir.listFiles { f ->
             f.isFile && (
                 f.name.endsWith(".pdf", ignoreCase = true) ||
                     f.name.endsWith(".docx", ignoreCase = true) ||
                     f.name.endsWith(".zip", ignoreCase = true)
                 ) && f.exists()
-        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        } ?: return emptyList<File>() to emptyMap()
+
+        if (rawFiles.isEmpty()) return emptyList<File>() to emptyMap()
+
+        val locale = Locale.getDefault()
+        val dateFormat = SimpleDateFormat("MMM d, yyyy", locale)
+        val dateTimeFormat = SimpleDateFormat("MMM d, yyyy • h:mm a", locale)
+        val entries = ArrayList<Pair<File, RecentFileMeta>>(rawFiles.size)
+        for (file in rawFiles) {
+            val lastMod = file.lastModified()
+            val sizeBytes = file.length()
+            val date = Date(lastMod)
+            entries.add(
+                file to RecentFileMeta(
+                    lastModified = lastMod,
+                    sizeBytes = sizeBytes,
+                    formattedSize = FileUtils.formatFileSize(sizeBytes),
+                    formattedDate = dateFormat.format(date),
+                    formattedDateTime = dateTimeFormat.format(date)
+                )
+            )
+        }
+        entries.sortByDescending { it.second.lastModified }
+        val sortedFiles = ArrayList<File>(entries.size)
+        val metaMap = HashMap<String, RecentFileMeta>(entries.size)
+        for ((file, meta) in entries) {
+            sortedFiles.add(file)
+            metaMap[file.absolutePath] = meta
+        }
+        return sortedFiles to metaMap
+    }
+
+    private fun updateRecentFilesFromDisk() {
+        val (files, metadata) = scanRecentFilesWithMetadata()
+        _recentFileMetadata.value = metadata
+        _recentFiles.value = files
     }
 
     fun refreshRecentFiles() {
         viewModelScope.launch(Dispatchers.IO) {
-            _recentFiles.value = scanRecentFilesFromDisk()
+            updateRecentFilesFromDisk()
         }
     }
 
@@ -728,12 +799,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     // File was already removed externally
                     SavedThumbnailManager.onPdfDeleted(context, file)
                     val canonicalTarget = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+                    _recentFileMetadata.update { it - file.absolutePath }
                     _recentFiles.update { current ->
                         current.filterNot { existing ->
                             runCatching { existing.canonicalPath }.getOrElse { existing.absolutePath } == canonicalTarget
                         }
                     }
-                    _recentFiles.value = scanRecentFilesFromDisk()
+                    updateRecentFilesFromDisk()
                     _isDeletingRecentFiles.value = false
                     withContext(Dispatchers.Main) {
                         onComplete?.invoke(true, "File was already removed.")
@@ -745,12 +817,13 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 if (deleted) {
                     val canonicalTarget = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
                     // Remove immediately from memory state so the UI updates with zero lag
+                    _recentFileMetadata.update { it - file.absolutePath }
                     _recentFiles.update { current ->
                         current.filterNot { existing ->
                             runCatching { existing.canonicalPath }.getOrElse { existing.absolutePath } == canonicalTarget
                         }
                     }
-                    _recentFiles.value = scanRecentFilesFromDisk()
+                    updateRecentFilesFromDisk()
                     _isDeletingRecentFiles.value = false
                     withContext(Dispatchers.Main) {
                         onComplete?.invoke(true, "Permanently deleted $fileName")
@@ -849,6 +922,8 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     .toSet()
 
                 if (removedPaths.isNotEmpty()) {
+                    val removedAbsolutePaths = (deletedFiles + missingFiles).map { it.absolutePath }.toSet()
+                    _recentFileMetadata.update { it - removedAbsolutePaths }
                     _recentFiles.update { current ->
                         current.filterNot { existing ->
                             val existingPath = runCatching { existing.canonicalPath }.getOrElse { existing.absolutePath }
@@ -858,7 +933,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 // Reconcile state with disk while preserving any failed entries that remain on disk
-                _recentFiles.value = scanRecentFilesFromDisk()
+                updateRecentFilesFromDisk()
 
                 val message = buildString {
                     when {
@@ -952,8 +1027,9 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val count = FileUtils.deleteAllGeneratedPdfs(context)
+                _recentFileMetadata.value = emptyMap()
                 _recentFiles.value = emptyList()
-                refreshRecentFiles()
+                updateRecentFilesFromDisk()
                 withContext(Dispatchers.Main) {
                     onComplete?.invoke(count)
                 }
@@ -3693,6 +3769,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
 
+                PdfApplication.ensurePdfBoxInitialized(context)
                 val doc = if (!password.isNullOrBlank()) {
                     PDDocument.load(cacheFile, password, MemoryUsageSetting.setupTempFileOnly())
                 } else {
@@ -6373,6 +6450,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                         return Result.success(Screen.PDF_EDITOR)
                     }
 
+                    PdfApplication.ensurePdfBoxInitialized(context)
                     val doc = try {
                         PDDocument.load(cacheFile, MemoryUsageSetting.setupTempFileOnly())
                     } catch (e: Exception) {

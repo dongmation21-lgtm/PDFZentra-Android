@@ -2,8 +2,18 @@ package com.example.model
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import java.io.File
 import java.util.UUID
+
+@Immutable
+data class RecentFileMeta(
+    val lastModified: Long,
+    val sizeBytes: Long,
+    val formattedSize: String,
+    val formattedDate: String,
+    val formattedDateTime: String
+)
 
 data class ImageItem(
     val id: String = UUID.randomUUID().toString(),

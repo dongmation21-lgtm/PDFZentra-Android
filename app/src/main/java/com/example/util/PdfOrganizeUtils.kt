@@ -83,6 +83,7 @@ object PdfOrganizeUtils {
         var newDoc: PDDocument? = null
 
         try {
+            com.example.PdfApplication.ensurePdfBoxInitialized()
             val memSetting = com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()
             sourceDoc = if (!password.isNullOrBlank()) {
                 PDDocument.load(sourceFile, password, memSetting)

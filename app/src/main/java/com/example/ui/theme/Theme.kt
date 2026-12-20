@@ -6,12 +6,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.example.model.AppTheme
+import java.util.EnumMap
 
+@Immutable
 data class AppThemeTokens(
     val theme: AppTheme,
     val background: Color,
@@ -44,7 +48,13 @@ val MaterialTheme.appTokens: AppThemeTokens
     @ReadOnlyComposable
     get() = LocalAppThemeTokens.current
 
-fun appThemeTokens(theme: AppTheme): AppThemeTokens {
+private val tokenCache = EnumMap<AppTheme, AppThemeTokens>(AppTheme::class.java)
+private val colorSchemeCache = EnumMap<AppTheme, ColorScheme>(AppTheme::class.java)
+
+fun appThemeTokens(theme: AppTheme): AppThemeTokens =
+    synchronized(tokenCache) { tokenCache.getOrPut(theme) { createAppThemeTokens(theme) } }
+
+private fun createAppThemeTokens(theme: AppTheme): AppThemeTokens {
     return when (theme) {
         AppTheme.DARK_BLUE -> AppThemeTokens(
             theme = theme,
@@ -183,6 +193,12 @@ fun appThemeTokens(theme: AppTheme): AppThemeTokens {
 
 fun themeColorScheme(theme: AppTheme): ColorScheme {
     val tokens = appThemeTokens(theme)
+    return synchronized(colorSchemeCache) {
+        colorSchemeCache.getOrPut(theme) { buildColorScheme(tokens) }
+    }
+}
+
+private fun buildColorScheme(tokens: AppThemeTokens): ColorScheme {
     return if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.primary,
@@ -237,8 +253,8 @@ fun MyApplicationTheme(
     appTheme: AppTheme = AppTheme.DARK_BLUE,
     content: @Composable () -> Unit
 ) {
-    val tokens = appThemeTokens(appTheme)
-    val colorScheme = themeColorScheme(appTheme)
+    val tokens = remember(appTheme) { appThemeTokens(appTheme) }
+    val colorScheme = remember(appTheme) { themeColorScheme(appTheme) }
 
     CompositionLocalProvider(
         LocalAppThemeTokens provides tokens

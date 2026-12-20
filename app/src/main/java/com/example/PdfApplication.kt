@@ -1,37 +1,46 @@
 package com.example
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
-import com.google.android.gms.ads.MobileAds
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PdfApplication : Application() {
     companion object {
         private const val TAG = "PdfApplication"
+        private val pdfBoxInitialized = AtomicBoolean(false)
+        private val pdfBoxLock = Any()
+
+        @Volatile
+        private var appContext: Context? = null
+
+        /**
+         * Lazily and idempotently initializes PDFBox's Android resource loader once per process.
+         * Fast path is a single lock-free atomic read once initialized.
+         */
+        fun ensurePdfBoxInitialized(context: Context? = appContext) {
+            if (pdfBoxInitialized.get()) return
+            val target = context?.applicationContext ?: return
+            synchronized(pdfBoxLock) {
+                if (pdfBoxInitialized.get()) return
+                try {
+                    PDFBoxResourceLoader.init(target)
+                    pdfBoxInitialized.set(true)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Failed to initialize PDFBox: ${t.localizedMessage}", t)
+                }
+            }
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
-
-        // Firebase initializes automatically via FirebaseInitProvider (zero main-thread blocking).
-        // Initialize PDFBox and AdMob asynchronously in background to ensure zero cold-start ANR.
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                PDFBoxResourceLoader.init(applicationContext)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to initialize PDFBox: ${e.localizedMessage}", e)
-            }
-
-            try {
-                MobileAds.initialize(applicationContext) { initializationStatus ->
-                    Log.d(TAG, "AdMob initialization completed: $initializationStatus")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to initialize AdMob: ${e.localizedMessage}", e)
-            }
-        }
+        appContext = applicationContext
+        // Keep Application.onCreate() minimal so the first Compose frame renders without delay.
+        // Firebase initializes automatically via FirebaseInitProvider.
+        // PDFBox, AdMob, anonymous auth, Firestore reward sync, and cache cleanup are started
+        // asynchronously after the first frame in PdfToolViewModel.onFirstFrameRendered()
+        // (and on demand via ensurePdfBoxInitialized / RewardedAdManager if invoked earlier).
     }
 }

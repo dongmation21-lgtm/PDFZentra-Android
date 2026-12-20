@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,11 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
@@ -45,10 +43,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.ui.components.AppThemeSelectorDialog
 import com.example.ui.components.CompletionDialogCustomizerDialog
@@ -67,18 +67,24 @@ import com.example.ui.theme.appTokens
 import com.example.util.FileUtils
 import com.example.util.LargeFileMemoryManager
 import com.example.viewmodel.PdfToolViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
 fun SettingsScreen(
     viewModel: PdfToolViewModel,
     recentFilesCount: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
+    val coroutineScope = rememberCoroutineScope()
     val tokens = MaterialTheme.appTokens
 
-    val completionDialogConfig by viewModel.completionDialogConfig.collectAsState()
+    val completionDialogConfig by viewModel.completionDialogConfig.collectAsStateWithLifecycle()
 
     var showThemeDialog by remember { mutableStateOf(false) }
     var showCompletionCustomizerDialog by remember { mutableStateOf(false) }
@@ -88,18 +94,29 @@ fun SettingsScreen(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
 
-    // Cache calculation
-    val cacheSizeBytes = remember {
-        calculateDirSize(context.cacheDir)
+    var cacheSizeBytes by remember { mutableStateOf<Long?>(null) }
+    var isCleaningCache by remember { mutableStateOf(false) }
+
+    LaunchedEffect(appContext) {
+        cacheSizeBytes = withContext(Dispatchers.IO) {
+            calculateDirSize(appContext.cacheDir)
+        }
+    }
+
+    val cacheSubtitle = when {
+        isCleaningCache -> "Cleaning cache..."
+        cacheSizeBytes == null -> "Calculating..."
+        else -> "Current cache: ${FileUtils.formatFileSize(cacheSizeBytes!!)}"
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
-        item {
+        item(key = "settings_header", contentType = "header") {
             Column {
                 Text(
                     text = "Settings",
@@ -117,7 +134,7 @@ fun SettingsScreen(
         }
 
         // A. Application Information Card
-        item {
+        item(key = "settings_app_info_card", contentType = "app_info_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -172,11 +189,11 @@ fun SettingsScreen(
         }
 
         // B. Appearance Section
-        item {
+        item(key = "settings_appearance_header", contentType = "section_header") {
             SettingsSectionHeader(title = "Appearance", icon = Icons.Default.Palette)
         }
 
-        item {
+        item(key = "settings_appearance_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -207,11 +224,11 @@ fun SettingsScreen(
         }
 
         // C. File Management Section
-        item {
+        item(key = "settings_files_header", contentType = "section_header") {
             SettingsSectionHeader(title = "File Management", icon = Icons.Default.FolderOpen)
         }
 
-        item {
+        item(key = "settings_files_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -245,11 +262,11 @@ fun SettingsScreen(
         }
 
         // D. Performance & Memory Management Section
-        item {
+        item(key = "settings_perf_header", contentType = "section_header") {
             SettingsSectionHeader(title = "Performance & Memory", icon = Icons.Default.Memory)
         }
 
-        item {
+        item(key = "settings_perf_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -265,12 +282,26 @@ fun SettingsScreen(
 
                     SettingsActionRow(
                         title = "Temporary Scratch Cache",
-                        subtitle = "Current cache: ${FileUtils.formatFileSize(cacheSizeBytes)}",
-                        currentValue = "Clean Cache",
+                        subtitle = cacheSubtitle,
+                        currentValue = if (isCleaningCache) "Cleaning..." else "Clean Cache",
                         onClick = {
-                            LargeFileMemoryManager.cleanupScratchBuffers(context)
-                            FileUtils.cleanTempFiles(context)
-                            Toast.makeText(context, "Scratch buffers cleaned. Generated PDFs preserved.", Toast.LENGTH_SHORT).show()
+                            if (!isCleaningCache) {
+                                isCleaningCache = true
+                                coroutineScope.launch {
+                                    val updatedSize = withContext(Dispatchers.IO) {
+                                        LargeFileMemoryManager.cleanupScratchBuffers(appContext)
+                                        FileUtils.cleanTempFiles(appContext)
+                                        calculateDirSize(appContext.cacheDir)
+                                    }
+                                    cacheSizeBytes = updatedSize
+                                    isCleaningCache = false
+                                    Toast.makeText(
+                                        appContext,
+                                        "Scratch buffers cleaned. Generated PDFs preserved.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         },
                         testTag = "settings_clean_cache_button"
                     )
@@ -279,11 +310,11 @@ fun SettingsScreen(
         }
 
         // E. PDF Preferences Section
-        item {
+        item(key = "settings_pdf_prefs_header", contentType = "section_header") {
             SettingsSectionHeader(title = "PDF Preferences", icon = Icons.Default.Settings)
         }
 
-        item {
+        item(key = "settings_pdf_prefs_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -306,11 +337,11 @@ fun SettingsScreen(
         }
 
         // F. Security & Privacy Section
-        item {
+        item(key = "settings_privacy_header", contentType = "section_header") {
             SettingsSectionHeader(title = "Security & Privacy", icon = Icons.Default.Security)
         }
 
-        item {
+        item(key = "settings_privacy_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -330,11 +361,11 @@ fun SettingsScreen(
         }
 
         // G. App Information Section
-        item {
+        item(key = "settings_about_header", contentType = "section_header") {
             SettingsSectionHeader(title = "App Information", icon = Icons.Default.Info)
         }
 
-        item {
+        item(key = "settings_about_card", contentType = "section_card") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -364,7 +395,7 @@ fun SettingsScreen(
 
     // Dialog: App Theme Selector
     if (showThemeDialog) {
-        val currentTheme by viewModel.appTheme.collectAsState()
+        val currentTheme by viewModel.appTheme.collectAsStateWithLifecycle()
         AppThemeSelectorDialog(
             currentTheme = currentTheme,
             onSelectTheme = { theme -> viewModel.setAppTheme(theme) },

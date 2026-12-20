@@ -2,7 +2,7 @@ package com.example.util
 
 import android.content.Context
 import android.net.Uri
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.example.PdfApplication
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.io.BufferedInputStream
@@ -46,6 +46,7 @@ object LargeFileMemoryManager {
      * Configures PDFBox MemoryUsageSetting to use bounded RAM (32 MB) and overflow to disk.
      */
     fun getMemoryUsageSetting(context: Context, maxMainMemoryBytes: Long = DEFAULT_MAIN_MEMORY_MAX_BYTES): MemoryUsageSetting {
+        PdfApplication.ensurePdfBoxInitialized(context)
         val scratchDir = getScratchDirectory(context)
         return try {
             MemoryUsageSetting.setupMixed(maxMainMemoryBytes).setTempDir(scratchDir)
@@ -58,6 +59,7 @@ object LargeFileMemoryManager {
      * Pure disk-backed memory setting with zero heap buffering for massive multi-gigabyte files.
      */
     fun getDiskOnlyMemorySetting(context: Context): MemoryUsageSetting {
+        PdfApplication.ensurePdfBoxInitialized(context)
         val scratchDir = getScratchDirectory(context)
         return MemoryUsageSetting.setupTempFileOnly().setTempDir(scratchDir)
     }
@@ -82,9 +84,7 @@ object LargeFileMemoryManager {
      * Loads a PDDocument using bounded disk-backed memory.
      */
     fun loadDocumentSafely(context: Context, file: File, password: String? = null): PDDocument {
-        try {
-            PDFBoxResourceLoader.init(context)
-        } catch (_: Exception) {}
+        PdfApplication.ensurePdfBoxInitialized(context)
 
         val memSetting = getMemoryUsageSetting(context)
         return if (!password.isNullOrEmpty()) {
@@ -104,9 +104,7 @@ object LargeFileMemoryManager {
         password: String? = null,
         tempFilesTracker: MutableList<File>? = null
     ): Pair<PDDocument, File?> {
-        try {
-            PDFBoxResourceLoader.init(context)
-        } catch (_: Exception) {}
+        PdfApplication.ensurePdfBoxInitialized(context)
 
         val memSetting = getMemoryUsageSetting(context)
 

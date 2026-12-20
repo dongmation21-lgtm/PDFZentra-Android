@@ -21,10 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.FilledTonalButton
+import com.example.model.RecentFileMeta
 import com.example.model.ShareSourceOrigin
 import com.example.ui.theme.appTokens
 import com.example.util.FileUtils
@@ -115,11 +120,14 @@ fun RecentFilesScreen(
     viewModel: PdfToolViewModel,
     recentFiles: List<File>,
     onExploreTools: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
     val context = LocalContext.current
     val tokens = MaterialTheme.appTokens
     val isDeletingRecent by viewModel.isDeletingRecentFiles.collectAsStateWithLifecycle()
+    val recentFileMetadata by viewModel.recentFileMetadata.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(FileFilterOption.ALL) }
@@ -158,23 +166,34 @@ fun RecentFilesScreen(
         selectedPaths = emptySet()
     }
 
-    // Filter and Sort
-    val filteredFiles = remember(recentFiles, searchQuery, selectedFilter, selectedSort) {
-        var list = recentFiles.filter { f ->
-            val matchesQuery = searchQuery.isBlank() || f.name.contains(searchQuery.trim(), ignoreCase = true)
-            val matchesFilter = when (selectedFilter) {
-                FileFilterOption.ALL -> true
-                FileFilterOption.PDF -> f.name.endsWith(".pdf", ignoreCase = true)
-                FileFilterOption.DOCX -> f.name.endsWith(".docx", ignoreCase = true)
-                FileFilterOption.ZIP -> f.name.endsWith(".zip", ignoreCase = true)
+    // Filter and Sort using precomputed IO metadata to avoid main-thread stat() syscalls
+    val filteredFiles = remember(recentFiles, recentFileMetadata, searchQuery, selectedFilter, selectedSort) {
+        val trimmedQuery = searchQuery.trim()
+        var list = if (trimmedQuery.isEmpty() && selectedFilter == FileFilterOption.ALL) {
+            recentFiles
+        } else {
+            recentFiles.filter { f ->
+                val matchesQuery = trimmedQuery.isEmpty() || f.name.contains(trimmedQuery, ignoreCase = true)
+                val matchesFilter = when (selectedFilter) {
+                    FileFilterOption.ALL -> true
+                    FileFilterOption.PDF -> f.name.endsWith(".pdf", ignoreCase = true)
+                    FileFilterOption.DOCX -> f.name.endsWith(".docx", ignoreCase = true)
+                    FileFilterOption.ZIP -> f.name.endsWith(".zip", ignoreCase = true)
+                }
+                matchesQuery && matchesFilter
             }
-            matchesQuery && matchesFilter
         }
         list = when (selectedSort) {
-            FileSortOption.NEWEST -> list.sortedByDescending { it.lastModified() }
-            FileSortOption.OLDEST -> list.sortedBy { it.lastModified() }
+            FileSortOption.NEWEST -> list.sortedByDescending {
+                recentFileMetadata[it.absolutePath]?.lastModified ?: it.lastModified()
+            }
+            FileSortOption.OLDEST -> list.sortedBy {
+                recentFileMetadata[it.absolutePath]?.lastModified ?: it.lastModified()
+            }
             FileSortOption.NAME -> list.sortedBy { it.name.lowercase() }
-            FileSortOption.SIZE -> list.sortedByDescending { it.length() }
+            FileSortOption.SIZE -> list.sortedByDescending {
+                recentFileMetadata[it.absolutePath]?.sizeBytes ?: it.length()
+            }
         }
         list
     }
@@ -309,7 +328,7 @@ fun RecentFilesScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                FileFilterOption.values().forEach { filter ->
+                FileFilterOption.entries.forEach { filter ->
                     FilterChip(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
@@ -348,7 +367,7 @@ fun RecentFilesScreen(
                         expanded = showSortMenu,
                         onDismissRequest = { showSortMenu = false }
                     ) {
-                        FileSortOption.values().forEach { sort ->
+                        FileSortOption.entries.forEach { sort ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -602,6 +621,7 @@ fun RecentFilesScreen(
         } else if (isGridView) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
+                state = gridState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -610,10 +630,11 @@ fun RecentFilesScreen(
                     .weight(1f)
                     .testTag("recent_files_grid")
             ) {
-                items(filteredFiles, key = { it.absolutePath }) { file ->
+                items(filteredFiles, key = { it.absolutePath }, contentType = { "recent_grid_card" }) { file ->
                     val isSelected = file.absolutePath in selectedPaths
                     RecentGridCard(
                         file = file,
+                        meta = recentFileMetadata[file.absolutePath],
                         context = context,
                         isSelectionMode = isSelectionMode,
                         isSelected = isSelected,
@@ -639,6 +660,7 @@ fun RecentFilesScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
@@ -646,10 +668,11 @@ fun RecentFilesScreen(
                     .weight(1f)
                     .testTag("recent_files_list")
             ) {
-                items(filteredFiles, key = { it.absolutePath }) { file ->
+                items(filteredFiles, key = { it.absolutePath }, contentType = { "recent_list_card" }) { file ->
                     val isSelected = file.absolutePath in selectedPaths
                     RecentListCard(
                         file = file,
+                        meta = recentFileMetadata[file.absolutePath],
                         context = context,
                         isSelectionMode = isSelectionMode,
                         isSelected = isSelected,
@@ -877,6 +900,7 @@ private fun shareFile(context: Context, file: File) {
 @Composable
 private fun RecentListCard(
     file: File,
+    meta: RecentFileMeta?,
     context: Context,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -889,20 +913,33 @@ private fun RecentListCard(
     onShareToTool: () -> Unit
 ) {
     val tokens = MaterialTheme.appTokens
+    val appContext = remember(context) { context.applicationContext ?: context }
     val isDocx = file.name.endsWith(".docx", ignoreCase = true)
     val isZip = file.name.endsWith(".zip", ignoreCase = true)
-    var thumbnailBitmap by remember(file) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val lastModified = meta?.lastModified ?: remember(file.absolutePath) { file.lastModified() }
+    var thumbnailBitmap by remember(file.absolutePath, lastModified) {
+        mutableStateOf(
+            if (!isDocx && !isZip) {
+                ThumbnailManager.getCachedThumbnailForFile(file.absolutePath, lastModified)
+            } else {
+                null
+            }
+        )
+    }
 
-    LaunchedEffect(file) {
+    LaunchedEffect(file.absolutePath, lastModified) {
         if (!isDocx && !isZip) {
-            thumbnailBitmap = ThumbnailManager.loadThumbnailForFile(context, file)
+            val current = thumbnailBitmap
+            if (current == null || current.isRecycled) {
+                thumbnailBitmap = ThumbnailManager.loadThumbnailForFile(appContext, file)
+            }
         }
     }
 
-    val dateStr = remember(file) {
-        SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault()).format(Date(file.lastModified()))
+    val dateStr = meta?.formattedDateTime ?: remember(file.absolutePath, lastModified) {
+        SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault()).format(Date(lastModified))
     }
-    val sizeStr = remember(file) {
+    val sizeStr = meta?.formattedSize ?: remember(file.absolutePath, lastModified) {
         FileUtils.formatFileSize(file.length())
     }
 
@@ -957,9 +994,11 @@ private fun RecentListCard(
                     .background(tokens.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                if (thumbnailBitmap != null) {
+                val bm = thumbnailBitmap
+                if (bm != null && !bm.isRecycled) {
+                    val imageBitmap = remember(bm) { bm.asImageBitmap() }
                     Image(
-                        bitmap = thumbnailBitmap!!.asImageBitmap(),
+                        bitmap = imageBitmap,
                         contentDescription = "Thumbnail for ${file.name}",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
@@ -1068,6 +1107,7 @@ private fun RecentListCard(
 @Composable
 private fun RecentGridCard(
     file: File,
+    meta: RecentFileMeta?,
     context: Context,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -1080,14 +1120,31 @@ private fun RecentGridCard(
     onShareToTool: () -> Unit
 ) {
     val tokens = MaterialTheme.appTokens
+    val appContext = remember(context) { context.applicationContext ?: context }
     val isDocx = file.name.endsWith(".docx", ignoreCase = true)
     val isZip = file.name.endsWith(".zip", ignoreCase = true)
-    var thumbnailBitmap by remember(file) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val lastModified = meta?.lastModified ?: remember(file.absolutePath) { file.lastModified() }
+    var thumbnailBitmap by remember(file.absolutePath, lastModified) {
+        mutableStateOf(
+            if (!isDocx && !isZip) {
+                ThumbnailManager.getCachedThumbnailForFile(file.absolutePath, lastModified)
+            } else {
+                null
+            }
+        )
+    }
 
-    LaunchedEffect(file) {
+    LaunchedEffect(file.absolutePath, lastModified) {
         if (!isDocx && !isZip) {
-            thumbnailBitmap = ThumbnailManager.loadThumbnailForFile(context, file)
+            val current = thumbnailBitmap
+            if (current == null || current.isRecycled) {
+                thumbnailBitmap = ThumbnailManager.loadThumbnailForFile(appContext, file)
+            }
         }
+    }
+
+    val sizeStr = meta?.formattedSize ?: remember(file.absolutePath, lastModified) {
+        FileUtils.formatFileSize(file.length())
     }
 
     val cardBorder = if (isSelectionMode && isSelected) {
@@ -1122,9 +1179,11 @@ private fun RecentGridCard(
                     .background(tokens.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                if (thumbnailBitmap != null) {
+                val bm = thumbnailBitmap
+                if (bm != null && !bm.isRecycled) {
+                    val imageBitmap = remember(bm) { bm.asImageBitmap() }
                     Image(
-                        bitmap = thumbnailBitmap!!.asImageBitmap(),
+                        bitmap = imageBitmap,
                         contentDescription = "Thumbnail for ${file.name}",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
@@ -1184,7 +1243,7 @@ private fun RecentGridCard(
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = FileUtils.formatFileSize(file.length()),
+                text = sizeStr,
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.secondary,
                 fontWeight = FontWeight.SemiBold

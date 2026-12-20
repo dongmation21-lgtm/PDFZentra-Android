@@ -342,6 +342,7 @@ object PdfUtils {
 
     fun verifyHyperlinksInPdf(file: File, expectedUrls: List<String>): Boolean {
         if (!file.exists()) return false
+        com.example.PdfApplication.ensurePdfBoxInitialized()
         val doc = PDDocument.load(file, com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly())
         try {
             val foundUrls = mutableListOf<String>()
@@ -1075,6 +1076,7 @@ object PdfUtils {
         if (!file.exists() || file.length() <= 0) {
             throw IllegalStateException("File does not exist or is empty")
         }
+        com.example.PdfApplication.ensurePdfBoxInitialized()
         val doc = PDDocument.load(file, com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly())
         val pages = doc.numberOfPages
         doc.close()
