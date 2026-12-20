@@ -3,10 +3,11 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import androidx.work.Configuration
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.util.concurrent.atomic.AtomicBoolean
 
-class PdfApplication : Application() {
+class PdfApplication : Application(), Configuration.Provider {
     companion object {
         private const val TAG = "PdfApplication"
         private val pdfBoxInitialized = AtomicBoolean(false)
@@ -34,13 +35,19 @@ class PdfApplication : Application() {
         }
     }
 
+    override fun getWorkManagerConfiguration(): Configuration {
+        return Configuration.Builder()
+            .setMinimumLoggingLevel(Log.ERROR)
+            .build()
+    }
+
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
         // Keep Application.onCreate() minimal so the first Compose frame renders without delay.
         // Firebase initializes automatically via FirebaseInitProvider.
-        // PDFBox, AdMob, anonymous auth, Firestore reward sync, and cache cleanup are started
-        // asynchronously after the first frame in PdfToolViewModel.onFirstFrameRendered()
-        // (and on demand via ensurePdfBoxInitialized / RewardedAdManager if invoked earlier).
+        // WorkManagerInitializer is removed from startup; getWorkManagerConfiguration() initializes it lazily if needed.
+        // Tools warm-up, AdMob, anonymous auth, Firestore reward sync, and cache cleanup are staggered
+        // asynchronously after the first frame in PdfToolViewModel.onFirstFrameRendered(); PDFBox stays lazy.
     }
 }

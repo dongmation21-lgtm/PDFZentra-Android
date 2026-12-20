@@ -1051,19 +1051,23 @@ object PdfUtils {
             }
 
             pfd.use { descriptor ->
-                val renderer = PdfRenderer(descriptor)
-                if (pageIndex < 0 || pageIndex >= renderer.pageCount) {
-                    renderer.close()
-                    return null
+                var renderer: PdfRenderer? = null
+                var page: PdfRenderer.Page? = null
+                try {
+                    renderer = PdfRenderer(descriptor)
+                    if (pageIndex < 0 || pageIndex >= renderer.pageCount) {
+                        return null
+                    }
+                    page = renderer.openPage(pageIndex)
+                    val ratio = targetWidth.toFloat() / page.width.toFloat()
+                    val targetHeight = max(1, (page.height * ratio).toInt())
+                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                } finally {
+                    try { page?.close() } catch (_: Exception) {}
+                    try { renderer?.close() } catch (_: Exception) {}
                 }
-                val page = renderer.openPage(pageIndex)
-                val ratio = targetWidth.toFloat() / page.width.toFloat()
-                val targetHeight = max(1, (page.height * ratio).toInt())
-                val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                page.close()
-                renderer.close()
-                bitmap
             }
         } catch (_: Exception) {
             null

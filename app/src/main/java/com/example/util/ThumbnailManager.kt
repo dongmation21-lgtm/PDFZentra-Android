@@ -34,6 +34,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -174,7 +176,9 @@ object ThumbnailManager {
             if (cached != null && !cached.isRecycled) return@withContext cached
 
             try {
+                currentCoroutineContext().ensureActive()
                 val companion = SavedThumbnailManager.getAssociatedThumbnail(appContext, file)
+                currentCoroutineContext().ensureActive()
                 val bitmap = if (companion != null && companion.exists()) {
                     decodeSampledBitmapFile(companion.absolutePath, MAX_FILE_THUMBNAIL_PX, MAX_FILE_THUMBNAIL_PX)
                 } else if (file.name.endsWith(".pdf", ignoreCase = true)) {

@@ -92,6 +92,9 @@ fun MainScreen(viewModel: PdfToolViewModel) {
 
     val onNavigateToRecent = remember { { selectedTabIndex = 1 } }
     val onNavigateToTools = remember { { selectedTabIndex = 2 } }
+    val onTabSelectedCallbacks = remember {
+        MainNavTab.entries.indices.map { index -> { selectedTabIndex = index } }
+    }
     val logoBgColor = remember(tokens.primary) { tokens.primary.copy(alpha = 0.18f) }
     val logoBorderColor = remember(tokens.primary) { tokens.primary.copy(alpha = 0.4f) }
     val bottomBarBorder = remember(tokens.border) { BorderStroke(1.dp, tokens.border.copy(alpha = 0.6f)) }
@@ -182,7 +185,7 @@ fun MainScreen(viewModel: PdfToolViewModel) {
                     val isSelected = selectedTabIndex == index
                     NavigationBarItem(
                         selected = isSelected,
-                        onClick = { selectedTabIndex = index },
+                        onClick = onTabSelectedCallbacks[index],
                         icon = {
                             if (tab == MainNavTab.RECENT && recentFiles.isNotEmpty()) {
                                 BadgedBox(

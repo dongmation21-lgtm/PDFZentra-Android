@@ -73,6 +73,7 @@ object RewardedAdManager {
     private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val adsInitStarted = AtomicBoolean(false)
     private val adsInitialized = AtomicBoolean(false)
+    private val signInInFlight = AtomicBoolean(false)
     private val isSyncInFlight = AtomicBoolean(false)
     private val localMutationVersion = AtomicLong(0L)
 
@@ -124,6 +125,7 @@ object RewardedAdManager {
     fun ensureSignedInAndSync(context: Context) {
         val appContext = context.applicationContext ?: context
         ioScope.launch {
+            var waitingForSignIn = false
             try {
                 if (FirebaseApp.getApps(appContext).isEmpty()) {
                     Log.w(TAG, "Firebase is not initialized; skipping anonymous sign-in and reward sync.")
@@ -132,18 +134,28 @@ object RewardedAdManager {
                 val auth = FirebaseAuth.getInstance()
                 if (auth.currentUser != null) {
                     syncRewardFromFirestore(force = false)
-                } else {
+                } else if (signInInFlight.compareAndSet(false, true)) {
+                    waitingForSignIn = true
                     auth.signInAnonymously()
                         .addOnSuccessListener { result ->
+                            signInInFlight.set(false)
                             Log.d(TAG, "Anonymous authentication successful: ${result.user?.uid}")
                             syncRewardFromFirestore(force = true)
                         }
                         .addOnFailureListener { exception ->
+                            signInInFlight.set(false)
                             Log.e(TAG, "Anonymous authentication failed: ${exception.localizedMessage}", exception)
+                        }
+                        .addOnCanceledListener {
+                            signInInFlight.set(false)
                         }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Error initiating anonymous authentication: ${t.localizedMessage}", t)
+            } finally {
+                if (!waitingForSignIn) {
+                    signInInFlight.set(false)
+                }
             }
         }
     }

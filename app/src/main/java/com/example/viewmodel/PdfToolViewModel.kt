@@ -124,6 +124,7 @@ import com.example.util.PdfToImagesUtils
 import com.example.util.PdfUtils
 import com.example.util.SavedThumbnailManager
 import com.example.util.StreamingPdfWriter
+import com.example.ui.prewarmToolsDirectory
 import com.example.util.WatermarkPdfUtils
 import com.example.util.WordConverterUtils
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -133,6 +134,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -630,33 +632,65 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Runs deferred startup initialization off the main thread once the first Compose frame
-     * is rendered so cold launch reaches the usable Home screen without competing I/O or SDK work.
+     * Staggers deferred startup work off the main thread so the Home screen stays immediately
+     * interactive right after rendering. Heavy SDKs (AdMob/WebView, Firebase auth/sync, disk
+     * cleanup) are spaced past the initial interaction window, while PDFBox stays strictly lazy
+     * until a user opens a PDF tool or executes a PDF operation.
      */
     fun onFirstFrameRendered() {
         if (!firstFrameTasksStarted.compareAndSet(false, true)) return
         val appContext = context
-        viewModelScope.launch(Dispatchers.IO) {
+
+        // Stage 1: Pure Kotlin tool metadata + vector icon warm-up off the main thread so the
+        // first tap on the Tools tab is smooth with zero icon classloading hitch.
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(150L)
             try {
-                // Warm completion dialog preferences off the main thread before Settings/ResultDialog needs them.
+                prewarmToolsDirectory()
+            } catch (t: Throwable) {
+                Log.w("PdfToolViewModel", "Tools prewarm skipped: ${t.localizedMessage}")
+            }
+        }
+
+        // Stage 2: Lightweight preferences and staggered network/SDK/housekeeping initialization.
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(250L)
+            try {
                 _completionDialogConfig.value
                 SavedThumbnailManager.init(appContext)
-                PdfApplication.ensurePdfBoxInitialized(appContext)
+            } catch (e: Exception) {
+                Log.e("PdfToolViewModel", "Preference warm-up failed", e)
+            }
+
+            // Defer Firebase Auth/Firestore sync slightly so early Home/Tools taps aren't delayed;
+            // RewardedAdManager remains fail-closed at 0 credits and also triggers on tool navigation.
+            delay(550L)
+            RewardedAdManager.ensureSignedInAndSync(appContext)
+
+            // Defer AdMob/WebView initialization past the initial interaction window because first
+            // rewarded-ad load executes on the main thread; Watch Ad triggers it immediately if tapped early.
+            delay(700L)
+            RewardedAdManager.ensureAdsInitializedAndLoad(appContext)
+
+            // Housekeeping disk scans run last, well after initial navigation settles.
+            delay(1000L)
+            try {
                 FileUtils.cleanTempFiles(appContext)
                 ShareToToolManager.cleanExpiredStagedFiles(appContext)
             } catch (e: Exception) {
-                Log.e("PdfToolViewModel", "Background initialization failed", e)
+                Log.e("PdfToolViewModel", "Background cache cleanup failed", e)
             }
-            RewardedAdManager.ensureSignedInAndSync(appContext)
-            RewardedAdManager.ensureAdsInitializedAndLoad(appContext)
         }
     }
 
     private fun prewarmPdfBoxForScreen(screen: Screen) {
         if (screen != Screen.MAIN && screen != Screen.SPLASH) {
+            val appContext = context
             viewModelScope.launch(Dispatchers.IO) {
-                PdfApplication.ensurePdfBoxInitialized(context)
+                PdfApplication.ensurePdfBoxInitialized(appContext)
             }
+            // Ensure auth/reward sync starts promptly if the user enters a tool before Stage 2 fires.
+            RewardedAdManager.ensureSignedInAndSync(appContext)
         }
     }
 
@@ -730,7 +764,7 @@ class PdfToolViewModel(application: Application) : AndroidViewModel(application)
                 f.name.endsWith(".pdf", ignoreCase = true) ||
                     f.name.endsWith(".docx", ignoreCase = true) ||
                     f.name.endsWith(".zip", ignoreCase = true)
-                ) && f.exists()
+                )
         } ?: return emptyList<File>() to emptyMap()
 
         if (rawFiles.isEmpty()) return emptyList<File>() to emptyMap()

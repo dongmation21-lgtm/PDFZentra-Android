@@ -149,6 +149,12 @@ fun ToolsDirectoryScreen(
         }
     }
 
+    val searchFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = tokens.cardBackground,
+        unfocusedContainerColor = tokens.cardBackground,
+        focusedBorderColor = tokens.secondary,
+        unfocusedBorderColor = tokens.border
+    )
     val chipColors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = tokens.primary,
         selectedLabelColor = tokens.onPrimary,
@@ -198,12 +204,7 @@ fun ToolsDirectoryScreen(
             },
             singleLine = true,
             shape = ToolSearchShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = tokens.cardBackground,
-                unfocusedContainerColor = tokens.cardBackground,
-                focusedBorderColor = tokens.secondary,
-                unfocusedBorderColor = tokens.border
-            ),
+            colors = searchFieldColors,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -639,6 +640,14 @@ private val cachedToolDefinitions: List<ToolDefinition> by lazy(LazyThreadSafety
             targetScreen = Screen.PDF_SIGN
         )
     )
+}
+
+/**
+ * Warms cached tool definitions and their material-icons-extended ImageVectors off the main thread
+ * so the first tap on the Tools tab does not pay vector classloading and parsing cost.
+ */
+fun prewarmToolsDirectory() {
+    cachedToolDefinitions
 }
 
 fun getAllToolDefinitions(): List<ToolDefinition> = cachedToolDefinitions
