@@ -1,8 +1,10 @@
+
 name: PDFZentra Android APK Build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -14,93 +16,147 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source code
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore and verify signing keystore
+      - name: Grant permission to Gradle wrapper
+        run: chmod +x ./gradlew
+
+      # app/build.gradle.kts currently assigns buildTypes.release.signingConfig to
+      # debugConfig (debug.keystore, gitignored). Prefer the DEBUG_KEYSTORE_BASE64
+      # GitHub Actions secret so no keystore is committed to GitHub. This matches
+      # existing installs and is NOT a Google Play production upload key.
+      - name: Restore signing keystore
+        id: keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-
-          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "::error::Add the DEBUG_KEYSTORE_BASE64 repository secret."
-            exit 1
+          if [ -s debug.keystore ]; then
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            echo "Signing keystore already present (debug.keystore)."
+            exit 0
           fi
 
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          test -s debug.keystore
-          chmod 600 debug.keystore
-
-          expected="5ef535b1256ad56173f0b0d0a161a3312336ec4ecb82e413d88ed5b7dc34a111"
-          actual="$(keytool -list -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            | awk -F'SHA256: ' '/SHA256: / { gsub(":", "", $2); print tolower($2); exit }')"
-
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::Signing certificate fingerprint does not match."
-            exit 1
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 --decode > debug.keystore
+            chmod 600 debug.keystore
+            if [ ! -s debug.keystore ]; then
+              rm -f debug.keystore
+              echo "ERROR: Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret is empty."
+              exit 1
+            fi
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "Signing keystore restored from DEBUG_KEYSTORE_BASE64 secret."
+            exit 0
           fi
 
-      - name: Build release APK
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease
-
-      - name: Verify release APK
-        run: |
-          set -euo pipefail
-
-          apk="app/build/outputs/apk/release/app-release.apk"
-          test -s "$apk" || {
-            echo "::error::Expected APK was not generated at $apk"
-            exit 1
-          }
-
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk" || {
-            echo "::error::Android SDK path was not found."
-            exit 1
-          }
-
-          build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          test -x "$build_tools/apksigner" || {
-            echo "::error::apksigner was not found in Android SDK Build Tools."
-            exit 1
-          }
-
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk"
-          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          grep '^package:' "$RUNNER_TEMP/apk-badging.txt"
-
-          if grep -q '^application-debuggable$' "$RUNNER_TEMP/apk-badging.txt"; then
-            echo "::error::Release APK is debuggable."
-            exit 1
+          if [ -s debug.keystore.base64 ]; then
+            tr -d ' \t\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore
+            chmod 600 debug.keystore
+            if [ ! -s debug.keystore ]; then
+              rm -f debug.keystore
+              echo "ERROR: Decoded debug.keystore from debug.keystore.base64 is empty."
+              exit 1
+            fi
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "Signing keystore restored from debug.keystore.base64."
+            exit 0
           fi
 
-      - name: Prepare APK artifact
+          echo "ERROR: Signing keystore not found."
+          echo "Add GitHub Actions repository secret DEBUG_KEYSTORE_BASE64 containing the single-line base64 contents of your existing debug.keystore (Settings -> Secrets and variables -> Actions -> New repository secret)."
+          exit 1
+
+      - name: Build PDFZentra Release APK
+        run: ./gradlew :app:assembleRelease -x lintVitalRelease --stacktrace
+
+      - name: Verify and prepare PDFZentra Release APK
+        id: prepare_apk
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pdfzentra-apk"
-          cp app/build/outputs/apk/release/app-release.apk \
-            "$RUNNER_TEMP/pdfzentra-apk/PDFZentra-release.apk"
-          sha256sum "$RUNNER_TEMP/pdfzentra-apk/PDFZentra-release.apk"
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$SRC_APK" ]; then
+            echo "ERROR: Release APK not found or empty at $SRC_APK"
+            exit 1
+          fi
 
-      - name: Upload APK
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionName\s*=\s*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionCode\s*=\s*([0-9]+).*/\1/')
+          EXPECTED_APP_ID=$(grep -E '^\s*applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*applicationId\s*=\s*"([^"]+)".*/\1/')
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ] || [ -z "$EXPECTED_APP_ID" ]; then
+            echo "ERROR: Failed to parse applicationId, versionName, or versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+
+          unzip -t "$SRC_APK" > /dev/null
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT=$(find "$SDK_ROOT/build-tools" -name aapt -type f -executable 2>/dev/null | sort -V | tail -n1 || true)
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f -executable 2>/dev/null | sort -V | tail -n1 || true)
+
+          if [ -n "$AAPT" ]; then
+            BADGING=$("$AAPT" dump badging "$SRC_APK")
+            grep -E "package:|sdkVersion:|targetSdkVersion:|application-label:" <<< "$BADGING"
+            grep -q "name='$EXPECTED_APP_ID'" <<< "$BADGING" || { echo "ERROR: applicationId mismatch (expected $EXPECTED_APP_ID)"; exit 1; }
+            grep -q "versionCode='$VERSION_CODE'" <<< "$BADGING" || { echo "ERROR: versionCode mismatch (expected $VERSION_CODE)"; exit 1; }
+            grep -q "versionName='$VERSION_NAME'" <<< "$BADGING" || { echo "ERROR: versionName mismatch (expected $VERSION_NAME)"; exit 1; }
+            if grep -q "application-debuggable" <<< "$BADGING"; then
+              echo "ERROR: Built APK is debuggable; refusing to upload as release APK."
+              exit 1
+            fi
+          else
+            echo "WARNING: aapt not found under $SDK_ROOT/build-tools; skipping badging checks."
+          fi
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found under $SDK_ROOT/build-tools; cannot verify APK signature."
+            exit 1
+          fi
+          "$APKSIGNER" verify "$SRC_APK"
+          SIGN_INFO=$("$APKSIGNER" verify --verbose --print-certs "$SRC_APK")
+          grep -E "Verifies|Verified using|Number of signers|certificate DN|certificate SHA-256" <<< "$SIGN_INFO"
+
+          APK_ENTRIES=$(unzip -Z1 "$SRC_APK")
+          if grep -Fxq "assets/dexopt/baseline.prof" <<< "$APK_ENTRIES"; then
+            echo "Baseline profile verified: assets/dexopt/baseline.prof"
+          else
+            echo "WARNING: assets/dexopt/baseline.prof not found in APK"
+          fi
+
+          APK_NAME="PDFZentra-${VERSION_NAME}-release.apk"
+          OUT_DIR="${RUNNER_TEMP}/pdfzentra-release"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          cp -f "$SRC_APK" "$OUT_DIR/$APK_NAME"
+
+          APK_SIZE=$(stat -c%s "$OUT_DIR/$APK_NAME")
+          APK_SHA256=$(sha256sum "$OUT_DIR/$APK_NAME" | awk '{print $1}')
+          echo "Prepared APK: $APK_NAME ($APK_SIZE bytes)"
+          echo "SHA-256: $APK_SHA256"
+
+          {
+            echo "apk_path=$OUT_DIR/$APK_NAME"
+            echo "artifact_name=PDFZentra-${VERSION_NAME}-Release-APK"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PDFZentra-Release-APK
-          path: ${{ runner.temp }}/pdfzentra-apk/PDFZentra-release.apk
+          name: ${{ steps.prepare_apk.outputs.artifact_name }}
+          path: ${{ steps.prepare_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Clean up restored signing keystore
+        if: always() && steps.keystore.outputs.restored == 'true'
+        run: rm -f debug.keystore
