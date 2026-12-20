@@ -1,10 +1,8 @@
-
 name: PDFZentra Android APK Build
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,120 +21,86 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Grant Gradle permission
-        run: chmod +x gradlew
-
-      - name: Restore original signing keystore
+      - name: Restore and verify signing keystore
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
 
-          if [ -s debug.keystore ]; then
-            echo "Existing signing keystore found."
-          elif [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" \
-              | tr -d ' \t\r\n' \
-              | base64 --decode > debug.keystore
-            echo "Original signing keystore restored."
-          elif [ -s debug.keystore.base64 ]; then
-            tr -d ' \t\r\n' < debug.keystore.base64 \
-              | base64 --decode > debug.keystore
-            echo "Original signing keystore restored from repository file."
-          else
-            echo "::error::Original signing keystore is missing. Add DEBUG_KEYSTORE_BASE64 as a GitHub repository secret."
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add the DEBUG_KEYSTORE_BASE64 repository secret."
             exit 1
           fi
 
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
           test -s debug.keystore
           chmod 600 debug.keystore
 
-      - name: Verify original signing certificate
-        run: |
-          set -euo pipefail
-
-          EXPECTED="5ef535b1256ad56173f0b0d0a161a3312336ec4ecb82e413d88ed5b7dc34a111"
-
-          ACTUAL=$(keytool -list -v \
+          expected="5ef535b1256ad56173f0b0d0a161a3312336ec4ecb82e413d88ed5b7dc34a111"
+          actual="$(keytool -list -v \
             -keystore debug.keystore \
             -storepass android \
             -alias androiddebugkey \
-            | grep 'SHA256:' \
-            | head -n 1 \
-            | sed 's/.*SHA256: //' \
-            | tr -d ':' \
-            | tr '[:upper:]' '[:lower:]')
+            | awk -F'SHA256: ' '/SHA256: / { gsub(":", "", $2); print tolower($2); exit }')"
 
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "::error::Signing certificate fingerprint does not match the original PDFZentra key."
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Signing certificate fingerprint does not match."
             exit 1
           fi
-
-          echo "Original PDFZentra signing certificate verified."
 
       - name: Build release APK
         run: |
-          ./gradlew :app:assembleRelease \
-            -x lintVitalRelease \
-            --stacktrace
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Verify APK
+      - name: Verify release APK
         run: |
           set -euo pipefail
 
-          APK="app/build/outputs/apk/release/app-release.apk"
-
-          if [ ! -s "$APK" ]; then
-            echo "::error::Release APK was not generated."
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk" || {
+            echo "::error::Expected APK was not generated at $apk"
             exit 1
-          fi
+          }
 
-          apksigner verify --verbose --print-certs "$APK"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk" || {
+            echo "::error::Android SDK path was not found."
+            exit 1
+          }
 
-          BADGING=$(aapt dump badging "$APK")
+          build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$build_tools/apksigner" || {
+            echo "::error::apksigner was not found in Android SDK Build Tools."
+            exit 1
+          }
 
-          echo "$BADGING" | grep "package:"
-          echo "$BADGING" | grep "application-label:"
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk"
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          grep '^package:' "$RUNNER_TEMP/apk-badging.txt"
 
-          if echo "$BADGING" | grep -q "application-debuggable"; then
+          if grep -q '^application-debuggable$' "$RUNNER_TEMP/apk-badging.txt"; then
             echo "::error::Release APK is debuggable."
             exit 1
           fi
 
-          echo "Release APK verification completed."
-
       - name: Prepare APK artifact
-        id: apk
         run: |
           set -euo pipefail
-
-          VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-
-          if [ -z "$VERSION_NAME" ]; then
-            echo "::error::Could not read versionName from app/build.gradle.kts."
-            exit 1
-          fi
-
-          OUTPUT="${RUNNER_TEMP}/pdfzentra-release"
-          mkdir -p "$OUTPUT"
-
+          mkdir -p "$RUNNER_TEMP/pdfzentra-apk"
           cp app/build/outputs/apk/release/app-release.apk \
-            "$OUTPUT/PDFZentra-${VERSION_NAME}-release.apk"
+            "$RUNNER_TEMP/pdfzentra-apk/PDFZentra-release.apk"
+          sha256sum "$RUNNER_TEMP/pdfzentra-apk/PDFZentra-release.apk"
 
-          sha256sum "$OUTPUT/PDFZentra-${VERSION_NAME}-release.apk"
-
-          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "output=$OUTPUT" >> "$GITHUB_OUTPUT"
-
-      - name: Upload PDFZentra APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PDFZentra-${{ steps.apk.outputs.version }}-Release-APK
-          path: ${{ steps.apk.outputs.output }}/*.apk
+          name: PDFZentra-Release-APK
+          path: ${{ runner.temp }}/pdfzentra-apk/PDFZentra-release.apk
           if-no-files-found: error
           retention-days: 14
